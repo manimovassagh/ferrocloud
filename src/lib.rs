@@ -20,18 +20,21 @@
 //! - `md5.rs`: the hash S3's ETags and SQS's checksums are made of.
 //! - `json_input.rs`: a JSON-protocol request's fields, tags and times.
 //! - `query.rs`: the query protocol's form fields and XML replies.
-//! - `sts/`, `iam/`, `s3/`, `sqs/`, `secretsmanager/`, `ssm/`: the
-//!   services, one folder each.
+//! - `sts/`, `iam/`, `s3/`, `sqs/`, `secretsmanager/`, `ssm/`,
+//!   `dynamodb/`: the services, one folder each.
 //! - `objects/`: object storage with no AWS in it, which S3 is built on.
 //! - `queues/`: message queues with no AWS in it, which SQS is built on.
 //! - `secrets/`: named values with versions, with no AWS in it, which
 //!   Secrets Manager and Parameter Store are built on.
+//! - `tables/`: tables of items with keys and indexes, with no AWS in
+//!   it, which DynamoDB is built on.
 
 pub mod admin;
 pub mod base64;
 pub mod capture;
 pub mod clock;
 pub mod console;
+pub mod dynamodb;
 pub mod events;
 pub mod iam;
 pub mod json_input;
@@ -51,6 +54,7 @@ pub mod sqs;
 pub mod ssm;
 pub mod store;
 pub mod sts;
+pub mod tables;
 
 /// The account every resource belongs to.
 pub const ACCOUNT: &str = "000000000000";

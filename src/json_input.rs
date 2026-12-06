@@ -23,6 +23,16 @@ impl Input {
         }
     }
 
+    /// The fields of an object inside a request, read the same way.
+    pub fn from_map(map: Map<String, Value>) -> Self {
+        Self(map)
+    }
+
+    /// An object field.
+    pub fn object(&self, name: &str) -> Option<&Map<String, Value>> {
+        self.value(name).and_then(Value::as_object)
+    }
+
     /// No fields at all: every default.
     pub fn empty() -> Self {
         Self(Map::new())

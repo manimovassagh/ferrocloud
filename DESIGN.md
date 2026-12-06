@@ -108,6 +108,7 @@ built in React (see the roadmap).
 | STS | `GetCallerIdentity`, `GetSessionToken`, `AssumeRole`, `AssumeRoleWithWebIdentity` |
 | Secrets Manager | Secrets with string or binary values, versions with `AWSCURRENT`/`AWSPREVIOUS` and custom stages, idempotent `ClientRequestToken`, by name, ARN or partial ARN; delete with a recovery window or at once, restore; filters, tags, batch get, random passwords. Resource policies and KMS keys kept. 18 operations |
 | SSM Parameter Store | `String`, `StringList` and `SecureString` parameters; versions, history, labels and selectors (`name:3`, `name:label`); paths, recursive, paged by ten; filters, tags. A `SecureString` read without decryption is opaque. KMS keys, tiers and policies kept. 13 operations |
+| DynamoDB | Tables with a partition key and an optional sort key; items with every type, exact decimal numbers; conditions, update expressions (`SET`, `REMOVE`, `ADD`, `DELETE`, `if_not_exists`, `list_append`), projections, and the older `Expected`/`KeyConditions`/`AttributeUpdates` forms; queries and scans with filters, paging (`Limit`, 1 MB pages) and parallel segments; global and local secondary indexes with their projections; batches; transactions that happen whole or not at all, with `CancellationReasons`; TTL; tags. Capacity, streams, encryption and point-in-time recovery settings are kept. 24 operations |
 
 The account is always `000000000000`; the region is whatever a request
 is signed for, `us-east-1` when it names none.
@@ -115,7 +116,7 @@ is signed for, `us-east-1` when it names none.
 ## Architecture
 
 ```
-request ─► server.rs ─► route.rs ──► service (s3/, sqs/, ssm/…) ──► core (objects/, queues/, secrets/)
+request ─► server.rs ─► route.rs ──► service (s3/, sqs/, ssm/…) ──► core (objects/, queues/, secrets/, tables/)
               │            which service      AWS shapes in and out        no AWS inside
               │            and operation                                         │
               │                                                             store.rs
@@ -162,6 +163,12 @@ admin.rs: /_ferrocloud/…   console/: the web console's files, served by the pr
 - `secrets/`: named values with versions. `records.rs`: entries in
   spaces (one per service), numbered versions, labels on one version at
   a time, entries that go at a set time.
+- `tables/`: tables of items. `number.rs` (exact decimals), `value.rs`
+  (values and their typed JSON), `expression.rs` (conditions, updates
+  and projections parsed into trees), `evaluate.rs` (running them on an
+  item), `records.rs` (tables, items and index rows in SQLite, and
+  expiry). An item is stored once; each secondary index keeps rows that
+  point back to it, so a partition of an index is one lookup.
 - `json_input.rs`, `base64.rs`: JSON-protocol fields, tags and times;
   binary values in JSON.
 - `s3/`: `buckets.rs`, `objects.rs`, `list.rs`, `multipart.rs`,
@@ -181,6 +188,12 @@ admin.rs: /_ferrocloud/…   console/: the web console's files, served by the pr
   stages), `password.rs`, `inventory.rs`.
 - `ssm/`: `parameters.rs` (put, get, by path, delete, describe),
   `history.rs` (versions and labels), `tags.rs`, `inventory.rs`.
+- `dynamodb/`: `input.rs` (items, keys and expressions from a request),
+  `tables.rs`, `items.rs` (one item; the write plan batches and
+  transactions share), `reads.rs` (queries and scans), `many.rs`
+  (batches, transactions), `legacy.rs` (the older parameters as
+  expressions), `inventory.rs`. Each request runs in one SQLite
+  transaction, so a write that fails changes nothing.
 
 ### Data
 
@@ -371,13 +384,13 @@ Each line is an issue here; the roadmap issue links them all.
 
 ### Done
 
-S3, SQS, IAM, STS; Secrets Manager and SSM Parameter Store (0.9.0).
+S3, SQS, IAM, STS; Secrets Manager and SSM Parameter Store (0.9.0);
+DynamoDB (0.10.0).
 
 ### Phase 1: data
 
-- **DynamoDB**: tables, items, conditions, update expressions, queries
-  and scans with filters, local and global secondary indexes, batch and
-  transactions, TTL; **DynamoDB Streams**. A tables core.
+- **DynamoDB**: done in 0.10.0, on the tables core. Still to come:
+  **DynamoDB Streams** (with Lambda), PartiQL, backups.
 - **Secrets Manager**: done in 0.9.0. Still to come: `RotateSecret`
   calling the rotation Lambda, once Lambda exists.
 - **SSM Parameter Store**: done in 0.9.0, on the secrets core.

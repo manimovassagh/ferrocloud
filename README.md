@@ -30,6 +30,8 @@ aws s3 mb s3://photos
 aws sqs create-queue --queue-name jobs
 aws secretsmanager create-secret --name app/db --secret-string '{"password":"pw"}'
 aws ssm put-parameter --name /app/url --value https://example.com --type String
+aws dynamodb create-table --table-name users --billing-mode PAY_PER_REQUEST \
+    --attribute-definitions AttributeName=id,AttributeType=S --key-schema AttributeName=id,KeyType=HASH
 ```
 
 Any credentials are accepted. On Windows, download the `.zip` from the
@@ -70,6 +72,7 @@ Options: `--port` (default 4566), `--host`, `--data <dir>`, `--ephemeral`
 | STS | `GetCallerIdentity`, `GetSessionToken`, `AssumeRole`, `AssumeRoleWithWebIdentity` |
 | Secrets Manager | Secrets with string or binary values, versions with `AWSCURRENT`, `AWSPREVIOUS` and your own stages, by name or ARN; delete with a recovery window or at once, and restore; filters, tags, batch get, random passwords. Resource policies and KMS keys are kept |
 | SSM Parameter Store | `String`, `StringList` and `SecureString` parameters; versions, history, labels and selectors (`name:3`, `name:label`); paths, recursive and paged; filters, tags. A `SecureString` read without `--with-decryption` comes back unreadable, as on AWS |
+| DynamoDB | Tables with partition and sort keys; conditions, update expressions, projections; queries and scans with filters and paging; global and local secondary indexes; batches; transactions that happen whole or not at all; TTL; tags. Numbers are exact decimals, as on AWS |
 
 IAM keeps what you create and gives it back; it doesn't enforce it. Every
 request is allowed, whatever the policies say. Encryption settings (KMS
@@ -91,7 +94,7 @@ Under `/_ferrocloud/`, for the console and for scripts:
 | `GET health` | Whether it's up, its version and its services |
 | `GET services` | Each service and the operations it supports |
 | `GET inventory` | What each service holds, for the console |
-| `GET browse/<service>/<path>` | More than the inventory, without changing anything: `browse/sqs/<queue>/messages` |
+| `GET browse/<service>/<path>` | More than the inventory, without changing anything: `browse/sqs/<queue>/messages`, `browse/dynamodb/<table>/items` |
 | `GET console/` | The web console |
 | `GET requests?after=N` | The requests answered after number N |
 | `GET requests/N` | One request's headers and bodies, secrets masked |

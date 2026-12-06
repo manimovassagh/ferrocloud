@@ -153,7 +153,7 @@
     s3: { category: "Storage", icon: "bucket", about: "Buckets and objects" },
     sqs: { category: "Application integration", icon: "queue", about: "Message queues" },
     sns: { title: "SNS", category: "Application integration", icon: "bell", about: "Topics and subscriptions", planned: "coming next" },
-    dynamodb: { title: "DynamoDB", category: "Databases", icon: "table", about: "Tables of items", planned: "planned" },
+    dynamodb: { title: "DynamoDB", category: "Databases", icon: "table", about: "Tables of items" },
     lambda: { title: "Lambda", category: "Compute", icon: "bolt", about: "Functions", planned: "planned" },
     ssm: { title: "Systems Manager", category: "Management", icon: "sliders", about: "Parameter Store: settings by path" },
     secretsmanager: { title: "Secrets Manager", category: "Security and identity", icon: "lock", about: "Passwords and keys, with versions" },

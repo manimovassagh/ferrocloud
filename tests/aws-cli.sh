@@ -313,9 +313,41 @@ gives '/cli/db/url' ssm describe-parameters --parameter-filters Key=Name,Option=
 ssm delete-parameters --names /cli/db/url /cli/db/password /cli/name > /dev/null
 fails_with ParameterNotFound ssm get-parameter --name /cli/name
 
+# DynamoDB: a table with a sort key and an index; writes with
+# conditions, updates, queries, scans, a transaction, expiry.
+ddb() { aws dynamodb "$@"; }
+gives '"CREATING"' ddb create-table --table-name cli-orders \
+    --attribute-definitions AttributeName=pk,AttributeType=S AttributeName=sk,AttributeType=N AttributeName=status,AttributeType=S \
+    --key-schema AttributeName=pk,KeyType=HASH AttributeName=sk,KeyType=RANGE --billing-mode PAY_PER_REQUEST \
+    --global-secondary-indexes 'IndexName=by-status,KeySchema=[{AttributeName=status,KeyType=HASH}],Projection={ProjectionType=ALL}'
+ddb wait table-exists --table-name cli-orders
+fails_with ResourceInUseException ddb create-table --table-name cli-orders \
+    --attribute-definitions AttributeName=pk,AttributeType=S --key-schema AttributeName=pk,KeyType=HASH --billing-mode PAY_PER_REQUEST
+for i in 1 2 3; do
+    ddb put-item --table-name cli-orders --item "{\"pk\":{\"S\":\"ada\"},\"sk\":{\"N\":\"$i\"},\"status\":{\"S\":\"open\"},\"total\":{\"N\":\"${i}0\"}}"
+done
+fails_with ConditionalCheckFailedException ddb put-item --table-name cli-orders \
+    --item '{"pk":{"S":"ada"},"sk":{"N":"1"}}' --condition-expression 'attribute_not_exists(pk)'
+gives '"N": "15"' ddb update-item --table-name cli-orders --key '{"pk":{"S":"ada"},"sk":{"N":"1"}}' \
+    --update-expression 'SET total = total + :five' --expression-attribute-values '{":five":{"N":"5"}}' --return-values UPDATED_NEW
+gives '"Count": 2' ddb query --table-name cli-orders --key-condition-expression 'pk = :p AND sk >= :two' \
+    --expression-attribute-values '{":p":{"S":"ada"},":two":{"N":"2"}}'
+gives '"Count": 3' ddb query --table-name cli-orders --index-name by-status \
+    --key-condition-expression '#s = :open' --expression-attribute-names '{"#s":"status"}' --expression-attribute-values '{":open":{"S":"open"}}'
+gives '"Count": 1' ddb scan --table-name cli-orders --filter-expression 'total > :x' --expression-attribute-values '{":x":{"N":"20"}}'
+fails_with ValidationException ddb get-item --table-name cli-orders --key '{"pk":{"S":"ada"}}'
+fails_with TransactionCanceledException ddb transact-write-items --transact-items \
+    '[{"Delete":{"TableName":"cli-orders","Key":{"pk":{"S":"ada"},"sk":{"N":"2"}}}},{"ConditionCheck":{"TableName":"cli-orders","Key":{"pk":{"S":"ada"},"sk":{"N":"3"}},"ConditionExpression":"attribute_not_exists(pk)"}}]'
+gives '"sk"' ddb get-item --table-name cli-orders --key '{"pk":{"S":"ada"},"sk":{"N":"2"}}'
+gives '"Enabled": true' ddb update-time-to-live --table-name cli-orders --time-to-live-specification Enabled=true,AttributeName=expires
+gives '"ItemCount": 3' ddb describe-table --table-name cli-orders
+gives cli-orders ddb list-tables
+ddb delete-table --table-name cli-orders > /dev/null
+fails_with ResourceNotFoundException ddb describe-table --table-name cli-orders
+
 # Services that aren't here yet: each protocol's "not supported" error
 # reaches the CLI in a form it understands, naming the service.
-fails_with "UnknownOperationException.*the service 'dynamodb'" aws dynamodb list-tables
+fails_with "UnknownOperationException.*the service 'kinesis'" aws kinesis list-streams
 fails_with "the service 'lambda'" aws lambda list-functions
 
 echo "all good"
