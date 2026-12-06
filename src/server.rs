@@ -22,7 +22,7 @@ use crate::capture::{self, Detail};
 use crate::clock;
 use crate::events::{Event, Events};
 use crate::protocol::{Fault, FileBody, Protocol, Reply, request_id};
-use crate::route::{parse_pairs, route};
+use crate::route::{parse_pairs, route_at};
 use crate::service::{Call, Registry};
 use crate::store::Store;
 
@@ -152,10 +152,14 @@ impl hyper::body::Body for Body {
 /// Serves requests on `listener` until `stop` completes.
 pub async fn serve(listener: TcpListener, app: Arc<App>, stop: impl Future<Output = ()>) {
     let mut stop = std::pin::pin!(stop);
+    let ticker = tokio::spawn(tick(app.clone()));
     loop {
         let accepted = tokio::select! {
             accepted = listener.accept() => accepted,
-            () = &mut stop => return,
+            () = &mut stop => {
+                ticker.abort();
+                return;
+            }
         };
         let Ok((stream, _)) = accepted else {
             // Out of file descriptors, most likely: not straight round
@@ -177,6 +181,91 @@ pub async fn serve(listener: TcpListener, app: Arc<App>, stop: impl Future<Outpu
     }
 }
 
+/// How often the services' own work runs.
+const TICK: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The services' work on their own: every tick their `tick`, every
+/// minute their gauges, every hour old metrics dropped.
+async fn tick(app: Arc<App>) {
+    let mut interval = tokio::time::interval(TICK);
+    let mut ticks: u64 = 0;
+    loop {
+        interval.tick().await;
+        let app = app.clone();
+        let count = ticks;
+        let _ = tokio::task::spawn_blocking(move || {
+            let now_ms = clock::now_millis();
+            let now = now_ms / 1000;
+            if count.is_multiple_of(6) {
+                let gauges: Vec<_> = app
+                    .registry
+                    .services()
+                    .iter()
+                    .flat_map(|s| s.gauges(&app.store, now))
+                    .collect();
+                let _ = crate::metrics::records::record(&app.store, &gauges);
+            }
+            if count.is_multiple_of(360) {
+                let _ = crate::metrics::records::forget(&app.store, now);
+            }
+            for service in app.registry.services() {
+                service.tick(&app.store, now_ms);
+            }
+        })
+        .await;
+        ticks += 1;
+    }
+}
+
+/// What every request adds to the `ferrocloud` metrics: one request,
+/// whether it failed, and how long it took; per service, and per
+/// service and operation.
+fn request_metrics(event: &Event) -> Vec<crate::metrics::Datum> {
+    use crate::metrics::Datum;
+    if event.service.is_empty() {
+        return Vec::new();
+    }
+    let at = event.time / 1000;
+    let failed = if event.status >= 400 { 1.0 } else { 0.0 };
+    let mut out = Vec::new();
+    let by_service = [("Service", event.service.as_str())];
+    let by_operation = [
+        ("Service", event.service.as_str()),
+        ("Operation", event.operation.as_str()),
+    ];
+    let mut dimension_sets: Vec<&[(&str, &str)]> = vec![&by_service];
+    if !event.operation.is_empty() {
+        dimension_sets.push(&by_operation);
+    }
+    for dimensions in dimension_sets {
+        out.push(Datum::value(
+            "ferrocloud",
+            "Requests",
+            dimensions,
+            "Count",
+            at,
+            1.0,
+        ));
+        out.push(Datum::value(
+            "ferrocloud",
+            "Errors",
+            dimensions,
+            "Count",
+            at,
+            failed,
+        ));
+        out.push(Datum::value(
+            "ferrocloud",
+            "Latency",
+            dimensions,
+            "Milliseconds",
+            at,
+            event.duration_ms as f64,
+        ));
+    }
+    out
+}
+
 async fn handle(app: &Arc<App>, request: Request<Incoming>) -> Response {
     let started = Instant::now();
     let time = clock::now_millis();
@@ -190,7 +279,7 @@ async fn handle(app: &Arc<App>, request: Request<Incoming>) -> Response {
     let id = request_id();
     // An upload goes to its service as it arrives, so which service is
     // worked out before the body is read.
-    let early = route(&head.headers, &query, b"");
+    let early = route_at(&head.headers, &path, &query, b"");
     let streaming = app
         .registry
         .find(&early)
@@ -212,7 +301,7 @@ async fn handle(app: &Arc<App>, request: Request<Incoming>) -> Response {
     };
     let route = match upload {
         Some(_) => early,
-        None => route(&head.headers, &query, &body),
+        None => route_at(&head.headers, &path, &query, &body),
     };
     let header = |name: &str| head.headers.get(name).and_then(|v| v.to_str().ok());
     let user_agent = header("user-agent").unwrap_or_default().to_owned();
@@ -284,7 +373,13 @@ async fn handle(app: &Arc<App>, request: Request<Incoming>) -> Response {
         user_agent,
         request_id: id.clone(),
     };
+    let metrics = request_metrics(&event);
     app.events.record(event, detail);
+    // Written off the request's path, so the reply doesn't wait.
+    let for_metrics = app.clone();
+    tokio::task::spawn_blocking(move || {
+        let _ = crate::metrics::records::record(&for_metrics.store, &metrics);
+    });
     respond(reply, &id)
 }
 
@@ -299,7 +394,7 @@ fn unsupported(route: &crate::route::Route) -> Fault {
     let message =
         format!("ferrocloud doesn't support {what} yet. What it does: /_ferrocloud/services");
     match route.protocol {
-        Protocol::Json10 | Protocol::Json11 => {
+        Protocol::Json10 | Protocol::Json11 | Protocol::Cbor => {
             Fault::bad_request("UnknownOperationException", message)
         }
         Protocol::Query => Fault::bad_request("InvalidAction", message),

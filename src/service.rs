@@ -80,6 +80,15 @@ pub trait Service: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// Numbers that describe what it holds now (a queue's messages, a
+    /// bucket's size), taken every minute for CloudWatch.
+    fn gauges(&self, _store: &Store, _now: u64) -> Vec<crate::metrics::Datum> {
+        Vec::new()
+    }
+
+    /// Work it does on its own, every few seconds (CloudWatch's alarms).
+    fn tick(&self, _store: &Store, _now_ms: u64) {}
+
     /// More than the inventory holds, for the console: `path` names what,
     /// e.g. SQS's `<queue>/messages`. It only reads, and changes nothing
     /// (a message looked at this way isn't received).

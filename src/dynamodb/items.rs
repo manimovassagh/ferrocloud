@@ -171,7 +171,13 @@ pub fn plan_update(
     })
 }
 
-fn reply(input: &Input, plan: &Plan, attributes: Option<Item>) -> Value {
+fn reply(ctx: &Ctx, input: &Input, plan: &Plan, attributes: Option<Item>) -> Value {
+    ctx.count(
+        "ConsumedWriteCapacityUnits",
+        &plan.table,
+        None,
+        plan.units(),
+    );
     let mut out = json!({});
     if let Some(attributes) = attributes.filter(|a| !a.is_empty()) {
         out["Attributes"] = shown(&attributes);
@@ -184,6 +190,7 @@ fn reply(input: &Input, plan: &Plan, attributes: Option<Item>) -> Value {
 
 fn run(ctx: &Ctx, input: &Input, plan: &Plan) -> Result<(), Fault> {
     if !plan.passes()? {
+        ctx.count("ConditionalCheckFailedRequests", &plan.table, None, 1.0);
         return Err(failed(plan, input));
     }
     plan.commit(ctx)
@@ -203,7 +210,7 @@ pub fn put(ctx: &Ctx, input: &Input) -> Result<Value, Fault> {
     } else {
         None
     };
-    Ok(reply(input, &plan, old))
+    Ok(reply(ctx, input, &plan, old))
 }
 
 pub fn delete(ctx: &Ctx, input: &Input) -> Result<Value, Fault> {
@@ -220,7 +227,7 @@ pub fn delete(ctx: &Ctx, input: &Input) -> Result<Value, Fault> {
     } else {
         None
     };
-    Ok(reply(input, &plan, old))
+    Ok(reply(ctx, input, &plan, old))
 }
 
 pub fn update(ctx: &Ctx, input: &Input) -> Result<Value, Fault> {
@@ -247,7 +254,7 @@ pub fn update(ctx: &Ctx, input: &Input) -> Result<Value, Fault> {
         "UPDATED_NEW" => plan.new_item().map(|new| project(new, &paths)),
         _ => None,
     };
-    Ok(reply(input, &plan, attributes))
+    Ok(reply(ctx, input, &plan, attributes))
 }
 
 /// Read units for an item: one per 4 KB, half that when not consistent.
@@ -275,6 +282,12 @@ pub fn get(ctx: &Ctx, input: &Input) -> Result<Value, Fault> {
         out["Item"] = shown(&item);
     }
     let consistent = input.flag("ConsistentRead").unwrap_or(false);
+    ctx.count(
+        "ConsumedReadCapacityUnits",
+        table,
+        None,
+        read_units(size, consistent),
+    );
     if let Some(used) = capacity(input, table, read_units(size, consistent)) {
         out["ConsumedCapacity"] = used;
     }

@@ -120,6 +120,12 @@ pub fn batch_write(ctx: &Ctx, input: &Input) -> Result<Json, Fault> {
     }
     for plan in &plans {
         plan.commit(ctx)?;
+        ctx.count(
+            "ConsumedWriteCapacityUnits",
+            &plan.table,
+            None,
+            plan.units(),
+        );
     }
     let mut out = json!({ "UnprocessedItems": {} });
     if input

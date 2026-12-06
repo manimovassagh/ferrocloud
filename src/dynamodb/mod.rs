@@ -27,10 +27,13 @@ mod many;
 mod reads;
 mod tables;
 
+use std::cell::RefCell;
+
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use crate::json_input::Input;
+use crate::metrics::Datum;
 use crate::protocol::{Fault, Protocol, Reply};
 use crate::service::{Call, Handled, Listing, Service};
 use crate::store::Store;
@@ -44,9 +47,27 @@ pub struct Ctx<'a> {
     db: &'a Connection,
     now: u64,
     region: String,
+    /// CloudWatch numbers to write once the database is free again.
+    metrics: RefCell<Vec<Datum>>,
 }
 
 impl Ctx<'_> {
+    /// Adds to one of a table's numbers, as `AWS/DynamoDB` has them.
+    fn count(&self, metric: &str, table: &str, operation: Option<&str>, value: f64) {
+        let mut dimensions = vec![("TableName", table)];
+        if let Some(operation) = operation {
+            dimensions.push(("Operation", operation));
+        }
+        self.metrics.borrow_mut().push(Datum::value(
+            "AWS/DynamoDB",
+            metric,
+            &dimensions,
+            "Count",
+            self.now / 1000,
+            value,
+        ));
+    }
+
     fn table_arn(&self, name: &str) -> String {
         format!("arn:aws:dynamodb:{}:{ACCOUNT}:table/{name}", self.region)
     }
@@ -153,19 +174,29 @@ fn run(operation: &str, ctx: &Ctx, input: &Input) -> Result<Value, Fault> {
 /// nothing.
 fn respond(call: &Call, store: &Store) -> Result<Value, Fault> {
     let input = Input::of(call)?;
-    let db = store.db();
-    let tx = db
-        .unchecked_transaction()
-        .map_err(|e| Fault::internal(e.to_string()))?;
-    let ctx = Ctx {
-        db: &tx,
-        now: clock::now_millis(),
-        region: call.route.region.clone(),
+    let (result, metrics) = {
+        let db = store.db();
+        let tx = db
+            .unchecked_transaction()
+            .map_err(|e| Fault::internal(e.to_string()))?;
+        let ctx = Ctx {
+            db: &tx,
+            now: clock::now_millis(),
+            region: call.route.region.clone(),
+            metrics: RefCell::default(),
+        };
+        let operation = call.route.operation.as_deref().unwrap_or_default();
+        let result = run(operation, &ctx, &input);
+        let metrics = ctx.metrics.take();
+        drop(ctx);
+        if result.is_ok() {
+            tx.commit().map_err(|e| Fault::internal(e.to_string()))?;
+        }
+        (result, metrics)
     };
-    let operation = call.route.operation.as_deref().unwrap_or_default();
-    let result = run(operation, &ctx, &input)?;
-    tx.commit().map_err(|e| Fault::internal(e.to_string()))?;
-    Ok(result)
+    // Metrics are kept only when CloudWatch is there to set them up.
+    let _ = crate::metrics::records::record(store, &metrics);
+    result
 }
 
 impl Service for DynamoDb {

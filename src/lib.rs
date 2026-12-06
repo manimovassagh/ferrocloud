@@ -17,6 +17,7 @@
 //!   and asking a running one things (`ferrocloud start`, `status`…).
 //! - `clock.rs`: timestamps in the formats the APIs use.
 //! - `base64.rs`: binary values in JSON, both ways.
+//! - `cbor.rs`: CBOR bodies (Smithy's RPC v2) to and from JSON values.
 //! - `md5.rs`: the hash S3's ETags and SQS's checksums are made of.
 //! - `json_input.rs`: a JSON-protocol request's fields, tags and times.
 //! - `query.rs`: the query protocol's form fields and XML replies.
@@ -28,10 +29,13 @@
 //!   Secrets Manager and Parameter Store are built on.
 //! - `tables/`: tables of items with keys and indexes, with no AWS in
 //!   it, which DynamoDB is built on.
+//! - `metrics/`: numbers over time and their statistics, with no AWS in
+//!   it, which CloudWatch is built on.
 
 pub mod admin;
 pub mod base64;
 pub mod capture;
+pub mod cbor;
 pub mod clock;
 pub mod console;
 pub mod dynamodb;
@@ -40,6 +44,7 @@ pub mod iam;
 pub mod json_input;
 pub mod local;
 pub mod md5;
+pub mod metrics;
 pub mod objects;
 pub mod protocol;
 pub mod query;

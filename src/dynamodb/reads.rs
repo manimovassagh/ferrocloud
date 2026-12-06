@@ -273,7 +273,27 @@ struct Page {
     last: Option<Item>,
 }
 
-fn reply(input: &Input, table: &str, shape: &Shape, page: Page) -> Json {
+fn reply(
+    ctx: &Ctx,
+    operation: &str,
+    input: &Input,
+    table: &str,
+    shape: &Shape,
+    page: Page,
+) -> Json {
+    let consistent = input.flag("ConsistentRead").unwrap_or(false);
+    ctx.count(
+        "ReturnedItemCount",
+        table,
+        Some(operation),
+        page.items.len() as f64,
+    );
+    ctx.count(
+        "ConsumedReadCapacityUnits",
+        table,
+        None,
+        read_units(page.bytes, consistent),
+    );
     let mut out = json!({ "Count": page.items.len(), "ScannedCount": page.scanned });
     if !shape.count_only {
         out["Items"] = Json::Array(page.items.iter().map(|i| shown(&shape.of(i))).collect());
@@ -281,7 +301,6 @@ fn reply(input: &Input, table: &str, shape: &Shape, page: Page) -> Json {
     if let Some(last) = &page.last {
         out["LastEvaluatedKey"] = shown(&shape.key_of(last));
     }
-    let consistent = input.flag("ConsistentRead").unwrap_or(false);
     if let Some(used) = capacity(input, table, read_units(page.bytes, consistent)) {
         out["ConsumedCapacity"] = used;
     }
@@ -377,7 +396,7 @@ pub fn query(ctx: &Ctx, input: &Input) -> Result<Json, Fault> {
             break;
         }
     }
-    Ok(reply(input, table, &shape, page))
+    Ok(reply(ctx, "Query", input, table, &shape, page))
 }
 
 /// Which of `total` segments an item's partition falls in.
@@ -469,5 +488,5 @@ pub fn scan(ctx: &Ctx, input: &Input) -> Result<Json, Fault> {
             break;
         }
     }
-    Ok(reply(input, table, &shape, page))
+    Ok(reply(ctx, "Scan", input, table, &shape, page))
 }

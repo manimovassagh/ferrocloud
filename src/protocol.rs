@@ -18,6 +18,9 @@ pub enum Protocol {
     RestXml,
     /// The operation in the method and path, JSON bodies (Lambda, EKS).
     RestJson,
+    /// Smithy's RPC v2: CBOR bodies, the operation in the path
+    /// (CloudWatch, as today's SDKs call it).
+    Cbor,
 }
 
 impl Protocol {
@@ -27,6 +30,7 @@ impl Protocol {
             Protocol::Json11 => "application/x-amz-json-1.1",
             Protocol::Query | Protocol::RestXml => "text/xml",
             Protocol::RestJson => "application/json",
+            Protocol::Cbor => "application/cbor",
         }
     }
 }
@@ -89,7 +93,11 @@ impl Reply {
 
     /// A 200 with a body in the protocol's content type.
     pub fn ok(protocol: Protocol, body: impl Into<Bytes>) -> Self {
-        Self::new(200, protocol.content_type(), body)
+        let reply = Self::new(200, protocol.content_type(), body);
+        match protocol {
+            Protocol::Cbor => reply.header("smithy-protocol", "rpc-v2-cbor"),
+            _ => reply,
+        }
     }
 
     pub fn header(mut self, name: &str, value: &str) -> Self {
@@ -151,13 +159,26 @@ impl Fault {
     /// The error as the protocol's clients expect to read it.
     pub fn render(&self, protocol: Protocol, request_id: &str) -> Reply {
         let body = match protocol {
-            Protocol::Json10 | Protocol::Json11 | Protocol::RestJson => {
+            Protocol::Json10 | Protocol::Json11 | Protocol::RestJson | Protocol::Cbor => {
                 let mut body = serde_json::json!({
                     "__type": self.code,
                     "message": self.message,
                 });
                 if let (Some(extra), Some(object)) = (&self.extra, body.as_object_mut()) {
                     object.extend(extra.as_ref().clone());
+                }
+                if protocol == Protocol::Cbor {
+                    let reply = Reply::new(
+                        self.status,
+                        protocol.content_type(),
+                        crate::cbor::encode(&body, &[]),
+                    )
+                    .header("smithy-protocol", "rpc-v2-cbor")
+                    .header("x-amzn-errortype", &self.code);
+                    return match &self.query_code {
+                        Some(code) => reply.header("x-amzn-query-error", &format!("{code};Sender")),
+                        None => reply,
+                    };
                 }
                 body.to_string()
             }

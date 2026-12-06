@@ -100,7 +100,16 @@ fn send_one(ctx: &Ctx, queue: &Queue, input: &Input) -> Result<Value, Fault> {
         group,
         dedup,
     };
+    let size = message.body.len();
     let sent = records::send(ctx.store, &queue.name, message, ctx.now).map_err(fault)?;
+    super::count(ctx.store, "NumberOfMessagesSent", &queue.name, "Count", 1.0);
+    super::count(
+        ctx.store,
+        "SentMessageSize",
+        &queue.name,
+        "Bytes",
+        size as f64,
+    );
     let mut out = json!({ "MessageId": sent.id, "MD5OfMessageBody": md5 });
     if let Some(md5) = attributes_md5 {
         out["MD5OfMessageAttributes"] = json!(md5);
@@ -235,6 +244,7 @@ pub fn delete(ctx: &Ctx, input: &Input) -> Result<Value, Fault> {
     let name = queue_name(input)?;
     let receipt = input.required("ReceiptHandle")?;
     records::delete_message(ctx.store, &name, &receipt).map_err(fault)?;
+    super::count(ctx.store, "NumberOfMessagesDeleted", &name, "Count", 1.0);
     Ok(json!({}))
 }
 
@@ -250,7 +260,10 @@ pub fn delete_batch(ctx: &Ctx, input: &Input) -> Result<Value, Fault> {
             .required("ReceiptHandle")
             .and_then(|receipt| records::delete_message(ctx.store, &name, &receipt).map_err(fault));
         match done {
-            Ok(()) => ok.push(json!({ "Id": id })),
+            Ok(()) => {
+                super::count(ctx.store, "NumberOfMessagesDeleted", &name, "Count", 1.0);
+                ok.push(json!({ "Id": id }));
+            }
             Err(fault) => bad.push(failed(&id, &fault)),
         }
     }

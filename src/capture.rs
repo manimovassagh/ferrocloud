@@ -216,6 +216,14 @@ pub fn resource(protocol: Protocol, query: &[(String, String)], body: &[u8]) -> 
                 })
             }),
         // These name their resource in the path, which the log shows.
+        Protocol::Cbor => crate::cbor::decode(body).ok().and_then(|value| {
+            value.as_object()?.iter().find_map(|(key, value)| {
+                value
+                    .as_str()
+                    .filter(|v| names(key) && !v.is_empty())
+                    .map(|v| shorten(key, v))
+            })
+        }),
         Protocol::RestXml | Protocol::RestJson => None,
     };
     found.unwrap_or_default()
