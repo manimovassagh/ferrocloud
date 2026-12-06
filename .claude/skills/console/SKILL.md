@@ -1,0 +1,86 @@
+---
+name: console
+description: How ferrocloud's web console is built and designed - TypeScript without a framework, the committed esbuild bundle, the Cloudscape-like look and where the licensing line is, the building blocks (dialog, form, table, menu), mockups first, and checking it in a browser. Use for any change under console/.
+---
+
+# The web console
+
+Served by ferrocloud at `/_ferrocloud/console/`. DESIGN.md's "The web
+console" has the what and why; this is the how.
+
+## Files
+
+TypeScript in `console/`, one file per job, listed in `main.ts`'s note:
+
+| File | Job |
+| --- | --- |
+| `main.ts` | Start, routing by `#`, keeping data fresh |
+| `types.ts` | The admin API's shapes; `Browser` (a service's own pages) |
+| `dom.ts` | `h()` to build elements, `fill()`, `$()` |
+| `state.ts` | What's known, and fetching |
+| `catalog.ts` | How services look: tiles, icons (our own), categories |
+| `frame.ts` | The frame: top bar, navigation, breadcrumbs, `container()` panels, notices, drawer |
+| `dialog.ts`, `form.ts` | Dialogs in the page, `confirmDanger` (type a word to confirm); form fields |
+| `table.ts` | Tables: sort, pages of 50, columns chosen (⚙, kept in localStorage), selection |
+| `menu.ts` | Drop-down menus (Actions, Create) |
+| `home.ts`, `service.ts`, `requests.ts` | Console Home, a service's page, the request log |
+| `s3.ts`, `sqs.ts` | Those services' own pages |
+
+Rules:
+
+- No framework, no runtime dependencies. esbuild and TypeScript are the
+  only dev dependencies.
+- Everything a page does goes through the real AWS APIs (signed with
+  dummy credentials), so it shows in the request log; reads that AWS has
+  no way to do without side effects use `/_ferrocloud/browse/...`.
+- Never the browser's `prompt`, `confirm` or `alert`: use `dialog.ts`.
+  What can't be undone asks for a typed word (the resource's name,
+  `purge`, `permanently delete`).
+- Tables use `table.ts`; menus use `menu.ts`. Don't hand-build either.
+- `localStorage` only for per-browser conveniences, always in try/catch.
+
+## Building
+
+```bash
+cd console
+npm ci
+npm run check   # tsc, types only
+npm run build   # esbuild → console.js
+```
+
+Commit `console.js` with the `.ts` change. CI fails when it's stale.
+The Rust program builds the files in with `include_str!`, so rebuild
+ferrocloud to see a change.
+
+## The look
+
+As close as possible to the cloud console people know, with nothing
+that isn't ours (also in `console/NOTICE`):
+
+- **Follow closely:** layout and patterns (dark top bar, Services menu,
+  search, breadcrumbs, side navigation, panels with a count in the
+  title, tables with selection, Actions menus, paging, full-page create
+  forms, delete dialogs asking for the name, flash notices, tabs on a
+  resource's page); Cloudscape's tokens: colours, spacing, type scale,
+  radius, pill buttons with an orange primary, focus rings. Cloudscape
+  is Apache-2.0; keep its notice.
+- **Never:** the AWS logo or smile, "Amazon Web Services" as our name,
+  AWS service or architecture icons, the Amazon Ember typeface (use the
+  system font stack), anything that could pass for an AWS sign-in or
+  account page. The console is ferrocloud, says it's an emulator of
+  AWS's APIs, and uses its own name, logo and icons.
+- Light and dark, from the system, with the colours as CSS variables on
+  `:root`.
+
+## Working on a screen
+
+1. **Mockup first**, light and dark, in `docs/mockups/` (`make.py`
+   writes pages from one frame and `shell.css`; render with Playwright).
+   Agree on it in the issue before building.
+2. Build it with the pieces above.
+3. Check it in Chromium with seeded data: start ferrocloud with
+   `--ephemeral`, create buckets, objects, queues and messages with
+   curl or the CLI, drive the pages with Playwright, and fail on any
+   page error. Try the actions for real (create, delete many, purge).
+4. Screenshots at deviceScaleFactor 2 for the docs.
+5. Bump `VERSION`.

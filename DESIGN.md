@@ -1,0 +1,431 @@
+# ferrocloud design
+
+What ferrocloud is, how it's built, what's done, and what's next. It
+collects what was decided while ferrocloud grew inside Ferrodock, so the
+work here goes on without doing any of it twice.
+
+- [What it is](#what-it-is)
+- [Principles](#principles)
+- [Where it stands](#where-it-stands)
+- [Architecture](#architecture)
+- [The admin API](#the-admin-api)
+- [The web console](#the-web-console)
+- [Testing](#testing)
+- [Releases](#releases)
+- [How real each service is](#how-real-each-service-is)
+- [Roadmap](#roadmap)
+- [Lessons learned](#lessons-learned)
+
+## What it is
+
+A local emulator of AWS's APIs, written in Rust, for building and testing
+against AWS without an account:
+
+- **One small program.** About 3 MB, static (musl), SQLite compiled in.
+  As an image it's `FROM scratch` with that one file.
+- **Real wire protocols.** The AWS CLI, the SDKs, Terraform and CDK work
+  unchanged; they only need the endpoint (`AWS_ENDPOINT_URL`). Any
+  credentials are accepted.
+- **One port**, 4566, conventional for AWS emulators. Each request is
+  matched to its service the way AWS does it.
+- **A web console** in the browser, laid out like a cloud console, that
+  shows what each service holds and every request it answered.
+- **Runs anywhere a container runs**: on its own, in docker compose, in
+  any CI's services, and in Ferrodock like any other container.
+
+```bash
+ferrocloud --port 4566 --data ./cloud-data
+aws --endpoint-url http://localhost:4566 s3 mb s3://photos
+```
+
+Options: `--port` (`FERROCLOUD_PORT`), `--host`, `--data <DIR>`
+(`FERROCLOUD_DATA`), `--ephemeral` (memory only, even with `--data`),
+`--check` (asks the instance on that port whether it's up: the image's
+health check, with no other tool needed).
+
+## Principles
+
+These were agreed on; keep them unless the issue that changes one says
+why.
+
+1. **Cores without AWS.** Object storage, queues, and later tables and
+   secrets are each written once with nothing AWS-specific inside. The
+   AWS API is a thin layer on top. Google Cloud and Azure can be added
+   later on the same cores (roadmap, "Later").
+2. **Backed by real things where they exist.** Lambda, ECS, EKS, RDS
+   and ElastiCache run as real containers (or k3s clusters) on a
+   container engine, rather than being imitated.
+3. **Everyday operations first.** Each service starts with what people
+   use day to day. `/_ferrocloud/services`, the README and the docs say
+   exactly which operations work; an unsupported one answers with an
+   error that says so and where to look.
+4. **Kept, not enforced.** IAM policies, bucket policies, CORS and the
+   like are stored and given back exactly, but every request is allowed.
+   Signatures aren't checked.
+5. **Compatibility is tested with the real tools.** Every service's
+   everyday commands run through the real AWS CLI in CI (`tests/aws-cli.sh`),
+   against the built image.
+6. **Close to the cloud console people know, with nothing that isn't
+   ours.** See [The web console](#the-web-console).
+7. **Small and dependency-light.** hyper, tokio, rusqlite (bundled),
+   serde. No web framework, no AWS SDK inside the emulator.
+
+## Where it stands
+
+Version 0.7.0 is released; 0.8.0 (the console's tables) is ready on a
+branch (see the roadmap).
+
+| Service | What works |
+| --- | --- |
+| S3 | Buckets, objects of any size (streamed to disk), uploads in parts, copying, versions, tags, metadata, presigned URLs; buckets by path (`localhost:4566/photos`) or by host (`photos.localhost:4566`). Bucket settings (CORS, policy, lifecycle, website…) are kept and given back. 72 operations |
+| SQS | Standard and FIFO queues (message groups, deduplication by ID or by content), long polling, batches of up to ten, visibility timeouts and delays, dead-letter queues, message attributes with the MD5s the SDKs check, tags; in both the JSON and the query protocol. 18 operations |
+| IAM | Roles, users, managed policies with versions, inline and attached policies, instance profiles, access keys, tags. 58 operations |
+| STS | `GetCallerIdentity`, `GetSessionToken`, `AssumeRole`, `AssumeRoleWithWebIdentity` |
+
+The account is always `000000000000`; the region is whatever a request
+is signed for, `us-east-1` when it names none.
+
+## Architecture
+
+```
+request ─► server.rs ─► route.rs ──► service (s3/, sqs/, iam/, sts/) ──► core (objects/, queues/)
+              │            which service      AWS shapes in and out        no AWS inside
+              │            and operation                                         │
+              │                                                             store.rs
+              └─► events.rs + capture.rs: the request log                (SQLite + files)
+admin.rs: /_ferrocloud/…   console/: the web console's files, served by the program
+```
+
+### Files
+
+`src/lib.rs` lists them; in short:
+
+- `server.rs`: accepts connections (hyper, HTTP/1.1) and turns each
+  request into a `Call`. (`main.rs` reads the options and stops at once
+  on SIGTERM or Ctrl+C, so Docker's stop doesn't wait its ten seconds.)
+- `route.rs`: which service and operation a request is for, the way AWS
+  does: from the signature's credential scope, `X-Amz-Target`, or the
+  query protocol's `Action` field. S3 also takes unsigned requests
+  (public reads, presigned URLs).
+- `protocol.rs`: what the AWS protocols share: how a reply and an error
+  look in each (REST-XML, query/XML, JSON 1.0 and 1.1), request IDs,
+  XML text. `Fault` is an error in AWS's shape, with a separate code for
+  the query protocol where AWS uses another one.
+- `query.rs`: the query protocol's form fields (`Attribute.1.Name`…)
+  and XML replies.
+- `service.rs`: the `Service` trait and the list of services. See the
+  `add-service` skill.
+- `store.rs`: a folder with a SQLite database for records and a `files`
+  folder for large bodies; without `--data`, memory and a temporary
+  folder. Each service creates its tables in `init`, which a reset calls
+  again.
+- `events.rs`: the last 1,000 requests, each with headers and the first
+  16 KiB of each body, streamed to listeners (server-sent events).
+- `capture.rs`: what the log keeps of a request, secrets masked
+  (signatures, tokens, secret keys).
+- `clock.rs`, `md5.rs`: timestamps in the APIs' formats; the MD5 that S3
+  ETags and SQS checksums are made of.
+- `admin.rs`: ferrocloud's own API (below).
+- `console/` (Rust side): serves the console's files, built in with
+  `include_str!`, and the inventory the console reads.
+- `objects/`: object storage. `records.rs` (buckets, objects, versions,
+  uploads in SQLite), `files.rs` (the bytes, written and read in pieces).
+- `queues/`: message queues. `records.rs`: queues and messages, delay,
+  visibility, retention, FIFO groups, deduplication, dead-letter moves.
+- `s3/`: `buckets.rs`, `objects.rs`, `list.rs`, `multipart.rs`,
+  `chunked.rs` (the aws-chunked framing the CLI and SDKs put around
+  uploads), `inventory.rs`, `xml.rs`.
+- `sqs/`: `input.rs` (a request's fields whichever protocol), `queues.rs`,
+  `messages.rs`, `attributes.rs`, `inventory.rs`, `xml.rs`. Each
+  operation is written once, on JSON; the reply is written in the
+  protocol the request came in. Long polling waits on a `Notify` woken
+  by each send, and looks again every 250 ms for delayed messages.
+- `iam/`: `principals.rs`, `policies.rs`, `profiles.rs`, `records.rs`,
+  `inventory.rs`, `xml.rs`.
+- `sts/`: caller identity and assumed-role credentials, made up but well
+  formed.
+
+### Data
+
+All in one folder (`/var/lib/ferrocloud` in the image, a volume):
+`ferrocloud.db` (SQLite) and `files/` for object bodies. A reset
+(`POST /_ferrocloud/reset`) drops everything and calls each service's
+`init` again.
+
+## The admin API
+
+Under `/_ferrocloud/`, for the console, tools and scripts. JSON.
+
+| Path | What it gives |
+| --- | --- |
+| `GET health` | Whether it's up, its version and its services |
+| `GET services` | Each service and the operations it supports |
+| `GET inventory` | What each service holds, as listings (title, columns, rows) |
+| `GET browse/<service>/<path>` | More than the inventory, read-only: `browse/sqs/<queue>/messages` (messages looked at without receiving them) |
+| `GET console/` | The web console |
+| `GET requests?after=N` | The requests answered after number N |
+| `GET requests/N` | One request's headers and bodies, secrets masked |
+| `GET events` | The same requests as they happen (server-sent events) |
+| `POST reset` | Deletes everything created, and the request log |
+
+Scripts and tools may read it: keep it backwards compatible, and say
+in the release notes when something changes.
+
+## The web console
+
+At `http://localhost:4566/_ferrocloud/console/`. The `console` skill
+has the details for working on it.
+
+### How it's built
+
+- TypeScript in `console/`, a file per job, no framework.
+- esbuild bundles it into `console/console.js`, which is committed, so
+  building the emulator needs no Node. CI checks the types and that the
+  committed bundle is the one its sources make.
+- The Rust program serves `index.html`, `console.css` and `console.js`
+  (built in), and the console reads the admin API and calls the real AWS
+  APIs (signed with dummy credentials) for what it does, so its actions
+  show in the request log like any tool's.
+- Routing by the address's `#` (`#/s/s3/<bucket>/<prefix>`,
+  `#/s/sqs/<queue>`, `#/requests`); data refreshed every few seconds and
+  from the event stream.
+- Light and dark, following the system.
+
+### How it looks
+
+The layout of the cloud console people know, so it feels familiar at
+once: a dark top bar with Services, a search (⌘K / Ctrl+K), region and
+account; pinned services under it; Console Home with emulator health,
+resources, API traffic, ways to start and recent activity; a service's
+page with side navigation, breadcrumbs, and panels with a count in the
+title.
+
+Where the line is (agreed, and kept in `console/NOTICE`):
+
+- **Free to follow closely:** layout and patterns (top bar, services
+  menu, breadcrumbs, side navigation, tables with selection, Actions
+  menus and paging, full-page create forms, delete dialogs that ask for
+  the name, flash notices, tabs on a resource's page); colours, spacing
+  and type scale. Cloudscape (Apache-2.0) patterns and tokens directly,
+  with its notice.
+- **Not ours:** the AWS logo or smile; "Amazon Web Services" as our
+  name; AWS's service icons (licensed for diagrams, not products); the
+  Amazon Ember typeface (we use the system font stack); anything that
+  could pass for a real AWS sign-in or account page. The console is
+  **ferrocloud**, with its own name, logo and icons, and says it's an
+  emulator of AWS's APIs.
+
+### Done
+
+- **Step 1** (0.7.0): Cloudscape-like look (tokens, pill buttons with an
+  orange primary, focus rings); dialogs in the page instead of the
+  browser's `prompt`/`confirm`/`alert`; form pieces (field with hint and
+  error, text, number with unit, radio tiles, folding sections);
+  anything that can't be undone asks for a typed word (the resource's
+  name, `purge`, `empty`).
+- **Step 2** (0.8.0, ready on a branch): tables with sorting by any
+  column, 50 rows a page, a ⚙ menu for the columns shown (remembered in
+  `localStorage`), row selection (radio or checkboxes, "choose all");
+  **Actions** menus: a bucket (open, copy ARN, empty, delete), chosen
+  objects (download, copy URL, delete many with `DeleteObjects` in
+  batches of 1,000), a queue (open, copy URL, purge, delete); the
+  Create button on Console Home as a drop-down.
+
+Mockups of the agreed design are in `docs/mockups/`; screenshots of the
+console as built are in `docs/`.
+
+## Testing
+
+- `cargo test`: unit tests inside the modules, and `tests/` (`server.rs`
+  starts the program on a free port and talks HTTP to it; `s3.rs`,
+  `sqs.rs` per service).
+- `tests/aws-cli.sh`: the real AWS CLI against a running instance; CI
+  runs it against the built image, on amd64 and arm64. Each service adds
+  its everyday commands, and the errors it should give.
+- CI also checks a stop is honoured at once (under 5 seconds).
+- For the console: drive it in Chromium (Playwright) with seeded data,
+  check there are no page errors, and look at screenshots.
+
+## Releases
+
+The `release` skill has the details.
+
+- `VERSION` holds the version to release next. A change users should
+  get bumps it in the same PR.
+- On main, CI builds `ferrocloud` for `x86_64-unknown-linux-musl` and
+  `aarch64-unknown-linux-musl`, builds the image from `Dockerfile`, runs
+  the AWS CLI checks against it, and publishes a GitHub release
+  `v<version>` with `ferrocloud-<arch>.tar.gz` and a `.sha256` for each
+  (never changed once out), and the image on GHCR
+  (`ghcr.io/manimovassagh/ferrocloud`).
+- Until the move, releases were `cloud-v<version>` in Ferrodock, and
+  Ferrodock pinned each one by checksum. Those releases stay for the
+  Ferrodock versions that use them. After the move Ferrodock has no
+  emulator of its own (manimovassagh/Ferrodock#421).
+
+## How real each service is
+
+The balance between a useful local copy and over-engineering, the same
+for every service:
+
+- **Real:** the API exactly as AWS's (names, fields, errors,
+  pagination, ARNs, the states SDK waiters poll for); and every
+  behaviour the code under test can observe. Messages are delivered,
+  Lambda runs the real code, the load balancer really forwards HTTP,
+  API Gateway really invokes the function, ECS really starts the
+  containers, DynamoDB really applies conditions, queries and indexes.
+- **Kept, not enforced:** permissions (IAM, resource and key policies),
+  quotas and limits, encryption settings. Stored and given back exactly.
+- **Not built:** high availability, availability zones as separate
+  places, autoscaling, real latency or throttling, billing.
+- **Every service's Terraform resources apply and destroy**, and its
+  everyday CLI commands run in CI.
+- **Judged by developers' work:** a service is done when the things a
+  developer does with it day to day work end to end, not when its
+  operation count is high.
+
+## Roadmap
+
+About 25 services in phases, each phase building on the one before.
+Each line is an issue here; the roadmap issue links them all.
+
+### Phase 0: standalone
+
+- **Move out of Ferrodock**: this repository standalone (code with its
+  history, CI, releases on GitHub and GHCR); then Ferrodock without the
+  emulator (manimovassagh/Ferrodock#421).
+- **Console step 2**: the tables and Actions menus, ready on a branch.
+- **Console steps 3 to 5**: create pages (`#/s/s3/create`,
+  `#/s/sqs/create`: Standard/FIFO tiles, configuration with units,
+  dead-letter queue, tags, then back to the list with a notice); a
+  resource's own page with tabs (a queue: Details, Messages, Dead-letter
+  queue, Tags, Monitoring; a bucket: Objects, Properties, Permissions;
+  Edit opens the Create form filled in); polish (loading, empty and
+  error states, "Requests to this service" on every page).
+- **Compatibility suite**: every service's everyday commands through the
+  real AWS CLI and boto3, and Terraform apply/destroy, in CI. Grows with
+  each service.
+
+### Done
+
+S3, SQS, IAM, STS.
+
+### Phase 1: data
+
+- **DynamoDB**: tables, items, conditions, update expressions, queries
+  and scans with filters, local and global secondary indexes, batch and
+  transactions, TTL; **DynamoDB Streams**. A tables core.
+- **Secrets Manager**: secrets, versions and stages, rotation settings
+  kept. A secrets core.
+- **SSM Parameter Store**: parameters (String, StringList, SecureString),
+  paths, versions, labels. On the secrets core.
+- **KMS**: keys and aliases, encrypt/decrypt, data keys, sign/verify,
+  with local keys. SDKs and other services call it.
+
+### Phase 2: events and observability
+
+- **SNS**: topics, subscriptions (SQS, Lambda, HTTP), filter policies,
+  FIFO topics, raw delivery.
+- **EventBridge** and **EventBridge Scheduler**: buses, rules with event
+  patterns, targets (SQS, SNS, Lambda, another bus), schedules; events
+  from the other services (S3, the scheduler).
+- **CloudWatch**: metrics published by the emulator (`AWS/S3`,
+  `AWS/SQS`…, and per service requests, errors, latency), `PutMetricData`,
+  `GetMetricData`, `GetMetricStatistics`, alarms (OK, ALARM,
+  INSUFFICIENT_DATA) with actions to SNS, dashboards.
+- **CloudWatch Logs**: groups, streams, events, filters, Insights-style
+  queries kept simple; where Lambda and ECS write.
+- **CloudTrail**: every request kept as an event, `LookupEvents` with its
+  attributes. In the console: Metrics, Dashboards, Alarms, Logs, Event
+  history, and a Monitoring tab on each resource.
+- **SES**: sending email (v1 and v2), identities kept; every message
+  caught and shown in the console (HTML, text, attachments), never sent.
+
+### Phase 3: compute
+
+- **Container engine access**: the decision and the code for how
+  ferrocloud starts containers (the Docker API through a mounted socket,
+  or any Docker-compatible engine, Ferrodock's included). Phase 3 all
+  builds on it.
+- **Lambda**: functions from zip or image, in the official runtime
+  images, run as containers kept warm; invoke (sync, async, with
+  retries and destinations), versions, aliases, environment, layers,
+  function URLs, logs to CloudWatch Logs.
+- **Event sources for Lambda**: S3 notifications, SQS, DynamoDB Streams,
+  Kinesis, SNS, EventBridge, the scheduler.
+- **API Gateway**: HTTP APIs (v2) and REST APIs (v1): routes, Lambda
+  proxy and HTTP proxy integrations, stages, a local URL that really
+  serves; authorizers (JWT, Lambda) checked.
+- **ECR**: repositories, images pushed with `docker push`, as a real
+  registry.
+- **ECS**: clusters, task definitions, tasks and services run as real
+  containers (Fargate-style), desired count kept, logs to CloudWatch
+  Logs.
+- **EC2 networking basics**: VPCs, subnets, security groups, as records,
+  for what Terraform needs around load balancers and ECS. EC2 instances
+  are out of scope.
+- **Elastic Load Balancing (ALB)**: load balancers, listeners, rules
+  (path, host, header), target groups (IPs, ECS tasks, Lambda), health
+  checks; really forwards HTTP on a local port.
+
+### Phase 4: more of what apps use
+
+- **RDS** and **ElastiCache**: real Postgres, MySQL and Redis containers
+  behind the API.
+- **Route 53**: hosted zones and records, answered by a small DNS
+  server for containers.
+- **ACM**: certificates issued by a local authority, used by the ALB
+  and API Gateway.
+- **Step Functions**: state machines in Amazon States Language, run for
+  real, calling Lambda and the other services.
+- **Kinesis Data Streams**: streams, shards, put and get records.
+- **Cognito user pools**: sign-up, sign-in, real JWTs an app and API
+  Gateway can check.
+
+### Later
+
+- **EKS** on k3s, **CloudFormation**, and **Google Cloud and Azure** on
+  the same cores.
+- **Ready-made setups**: compose files and CI snippets (GitHub Actions
+  `services:`, GitLab) to start ferrocloud next to an app's tests.
+
+### Working together
+
+What real apps do, each tested end to end with real code once both
+sides exist:
+
+- An upload to S3 starts a Lambda; the Lambda writes to DynamoDB.
+- API Gateway → Lambda → DynamoDB, called with curl.
+- SQS, DynamoDB Streams and Kinesis feed Lambda in batches, with
+  partial failures and retries.
+- SNS fans out to SQS and Lambda; EventBridge rules route events.
+- An ALB in front of an ECS service; a new task definition rolls out.
+- A CloudWatch alarm on a queue's depth notifies through SNS.
+
+## Lessons learned
+
+Things that cost time once; avoid them:
+
+- **Release order.** In Ferrodock, an app release that went out before
+  the emulator pin was merged shipped the old emulator. Anything that
+  pins ferrocloud by version needs the pin in before its own release.
+- **The console bundle.** A `.ts` change without `npm run build` leaves
+  `console.js` stale; CI catches it. Always build and commit it.
+- **Version bumps.** A change merged without a `VERSION` bump is built
+  but never published; CI warns on a PR whose version is already out.
+- **Advisories land on main between runs.** A new RustSec advisory
+  (e.g. RUSTSEC-2026-0592 in `url`) turns every PR red at once; fix it in
+  one PR, and fold Dependabot's updates into one PR too, so CI runs once.
+- **Yanked crates** fail `cargo deny`; `cargo update -p <crate>` (with
+  `--precise` when needed) clears them.
+- **SQS's two protocols.** Older SDKs use the query protocol with other
+  error codes (`AWS.SimpleQueueService.NonExistentQueue`): write each
+  operation once and only the reply per protocol.
+- **S3 uploads are framed.** The CLI and SDKs send `aws-chunked` bodies
+  with trailing checksums; read them as a stream, never whole.
+- **Queue URLs follow the caller's host**, so they work from the
+  computer and from another container alike.
+- **Stopping fast.** Handle SIGTERM directly; Docker otherwise waits ten
+  seconds on every stop.
+- **Disk in CI sandboxes is small.** Clear `target/debug/incremental`,
+  `website/build` and npm caches when space runs out.
