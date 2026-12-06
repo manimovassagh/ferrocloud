@@ -97,7 +97,7 @@ why.
 
 ## Where it stands
 
-Version 0.9.0: six services. The console's tables (step 2) are to be
+Version 0.10.0: eight services. The console's tables (step 2) are to be
 built in React (see the roadmap).
 
 | Service | What works |
@@ -108,6 +108,8 @@ built in React (see the roadmap).
 | STS | `GetCallerIdentity`, `GetSessionToken`, `AssumeRole`, `AssumeRoleWithWebIdentity` |
 | Secrets Manager | Secrets with string or binary values, versions with `AWSCURRENT`/`AWSPREVIOUS` and custom stages, idempotent `ClientRequestToken`, by name, ARN or partial ARN; delete with a recovery window or at once, restore; filters, tags, batch get, random passwords. Resource policies and KMS keys kept. 18 operations |
 | SSM Parameter Store | `String`, `StringList` and `SecureString` parameters; versions, history, labels and selectors (`name:3`, `name:label`); paths, recursive, paged by ten; filters, tags. A `SecureString` read without decryption is opaque. KMS keys, tiers and policies kept. 13 operations |
+| DynamoDB | Tables with a partition key and an optional sort key; items with every type, exact decimal numbers; conditions, update expressions (`SET`, `REMOVE`, `ADD`, `DELETE`, `if_not_exists`, `list_append`), projections, and the older `Expected`/`KeyConditions`/`AttributeUpdates` forms; queries and scans with filters, paging (`Limit`, 1 MB pages) and parallel segments; global and local secondary indexes with their projections; batches; transactions that happen whole or not at all, with `CancellationReasons`; TTL; tags. Capacity, streams, encryption and point-in-time recovery settings are kept. 24 operations |
+| CloudWatch | `PutMetricData` (values, value lists, statistic sets), `GetMetricStatistics`, `GetMetricData` with percentiles and metric math, `ListMetrics`; metric alarms evaluated for real (datapoints to alarm, missing data treated four ways, `SetAlarmState`), their history, tags; dashboards. ferrocloud's own metrics: requests, errors and latency per service and operation, `AWS/S3`, `AWS/SQS`, `AWS/DynamoDB`. In RPC v2 CBOR, JSON 1.0 and the query protocol. 19 operations |
 
 The account is always `000000000000`; the region is whatever a request
 is signed for, `us-east-1` when it names none.
@@ -115,7 +117,7 @@ is signed for, `us-east-1` when it names none.
 ## Architecture
 
 ```
-request ─► server.rs ─► route.rs ──► service (s3/, sqs/, ssm/…) ──► core (objects/, queues/, secrets/)
+request ─► server.rs ─► route.rs ──► service (s3/, sqs/, ssm/…) ──► core (objects/, queues/, secrets/, tables/)
               │            which service      AWS shapes in and out        no AWS inside
               │            and operation                                         │
               │                                                             store.rs
@@ -137,7 +139,10 @@ admin.rs: /_ferrocloud/…   console/: the web console's files, served by the pr
 - `protocol.rs`: what the AWS protocols share: how a reply and an error
   look in each (REST-XML, query/XML, JSON 1.0 and 1.1), request IDs,
   XML text. `Fault` is an error in AWS's shape, with a separate code for
-  the query protocol where AWS uses another one.
+  the query protocol where AWS uses another one. Smithy's RPC v2 CBOR,
+  which today's SDKs send CloudWatch in, is routed by its path
+  (`/service/<Service>/operation/<Operation>`); `cbor.rs` turns its
+  bodies into JSON values and back.
 - `query.rs`: the query protocol's form fields (`Attribute.1.Name`…)
   and XML replies.
 - `service.rs`: the `Service` trait and the list of services. See the
@@ -162,6 +167,19 @@ admin.rs: /_ferrocloud/…   console/: the web console's files, served by the pr
 - `secrets/`: named values with versions. `records.rs`: entries in
   spaces (one per service), numbered versions, labels on one version at
   a time, entries that go at a set time.
+- `tables/`: tables of items. `number.rs` (exact decimals), `value.rs`
+  (values and their typed JSON), `expression.rs` (conditions, updates
+  and projections parsed into trees), `evaluate.rs` (running them on an
+  item), `records.rs` (tables, items and index rows in SQLite, and
+  expiry). An item is stored once; each secondary index keeps rows that
+  point back to it, so a partition of an index is one lookup.
+- `metrics/`: numbers over time. `records.rs` (series and per-second
+  points in SQLite, kept 15 days), `statistics.rs` (periods, sums,
+  averages, percentiles). Every request adds Requests, Errors and Latency
+  for its service and operation; each service can add its own numbers
+  from requests and, through `Service::gauges`, every minute. A ticker
+  in `server.rs` runs every 10 seconds: gauges, forgetting old points,
+  and each service's `tick` (CloudWatch's alarms).
 - `json_input.rs`, `base64.rs`: JSON-protocol fields, tags and times;
   binary values in JSON.
 - `s3/`: `buckets.rs`, `objects.rs`, `list.rs`, `multipart.rs`,
@@ -181,6 +199,16 @@ admin.rs: /_ferrocloud/…   console/: the web console's files, served by the pr
   stages), `password.rs`, `inventory.rs`.
 - `ssm/`: `parameters.rs` (put, get, by path, delete, describe),
   `history.rs` (versions and labels), `tags.rs`, `inventory.rs`.
+- `dynamodb/`: `input.rs` (items, keys and expressions from a request),
+  `tables.rs`, `items.rs` (one item; the write plan batches and
+  transactions share), `reads.rs` (queries and scans), `many.rs`
+  (batches, transactions), `legacy.rs` (the older parameters as
+  expressions), `inventory.rs`. Each request runs in one SQLite
+  transaction, so a write that fails changes nothing.
+- `cloudwatch/`: `wire.rs` (the three protocols read into one input,
+  replies written back), `metrics.rs`, `math.rs` (metric math),
+  `alarms.rs` (evaluated every tick and before they're described),
+  `dashboards.rs`, `records.rs`, `inventory.rs`.
 
 ### Data
 
@@ -371,13 +399,13 @@ Each line is an issue here; the roadmap issue links them all.
 
 ### Done
 
-S3, SQS, IAM, STS; Secrets Manager and SSM Parameter Store (0.9.0).
+S3, SQS, IAM, STS; Secrets Manager and SSM Parameter Store (0.9.0);
+DynamoDB and CloudWatch (0.10.0).
 
 ### Phase 1: data
 
-- **DynamoDB**: tables, items, conditions, update expressions, queries
-  and scans with filters, local and global secondary indexes, batch and
-  transactions, TTL; **DynamoDB Streams**. A tables core.
+- **DynamoDB**: done in 0.10.0, on the tables core. Still to come:
+  **DynamoDB Streams** (with Lambda), PartiQL, backups.
 - **Secrets Manager**: done in 0.9.0. Still to come: `RotateSecret`
   calling the rotation Lambda, once Lambda exists.
 - **SSM Parameter Store**: done in 0.9.0, on the secrets core.
@@ -391,10 +419,10 @@ S3, SQS, IAM, STS; Secrets Manager and SSM Parameter Store (0.9.0).
 - **EventBridge** and **EventBridge Scheduler**: buses, rules with event
   patterns, targets (SQS, SNS, Lambda, another bus), schedules; events
   from the other services (S3, the scheduler).
-- **CloudWatch**: metrics published by the emulator (`AWS/S3`,
-  `AWS/SQS`…, and per service requests, errors, latency), `PutMetricData`,
-  `GetMetricData`, `GetMetricStatistics`, alarms (OK, ALARM,
-  INSUFFICIENT_DATA) with actions to SNS, dashboards.
+- **CloudWatch**: done in 0.10.0, on the metrics core. Still to come:
+  alarm actions through SNS once it's here, composite alarms, anomaly
+  detection, and the console's Monitoring view (a mockup comes first).
+  Lambda comes later, after the console's Monitoring view.
 - **CloudWatch Logs**: groups, streams, events, filters, Insights-style
   queries kept simple; where Lambda and ECS write.
 - **CloudTrail**: every request kept as an event, `LookupEvents` with its

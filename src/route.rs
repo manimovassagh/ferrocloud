@@ -22,8 +22,16 @@ pub struct Route {
 }
 
 /// Reads the route from a request's headers, query and (for form posts)
-/// body.
+/// body, for a request to `/`.
 pub fn route(headers: &HeaderMap, query: &[(String, String)], body: &[u8]) -> Route {
+    route_at(headers, "/", query, body)
+}
+
+/// Reads the route from a request's headers, path, query and (for form
+/// posts) body. The path matters for the RPC v2 protocol, which names
+/// the service and the operation in it:
+/// `/service/GraniteServiceVersion20100801/operation/GetMetricData`.
+pub fn route_at(headers: &HeaderMap, path: &str, query: &[(String, String)], body: &[u8]) -> Route {
     let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
     let scope = header("authorization")
         .and_then(credential_in_header)
@@ -37,6 +45,19 @@ pub fn route(headers: &HeaderMap, query: &[(String, String)], body: &[u8]) -> Ro
         .unwrap_or_default();
     let content_type = header("content-type").unwrap_or_default();
 
+    if header("smithy-protocol") == Some("rpc-v2-cbor")
+        && let Some(rest) = path.strip_prefix("/service/")
+        && let Some((service, operation)) = rest.split_once("/operation/")
+    {
+        return Route {
+            signing_name: scope.service,
+            target_prefix: Some(service.to_owned()),
+            operation: Some(operation.to_owned()),
+            protocol: Protocol::Cbor,
+            region: scope.region.unwrap_or_else(|| DEFAULT_REGION.to_owned()),
+            access_key: scope.access_key,
+        };
+    }
     let (target_prefix, target_operation) = match header("x-amz-target") {
         Some(target) => match target.rsplit_once('.') {
             Some((prefix, operation)) => (Some(prefix.to_owned()), Some(operation.to_owned())),
@@ -156,6 +177,25 @@ mod tests {
     }
 
     const AUTH: &str = "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20261112/eu-central-1/dynamodb/aws4_request, SignedHeaders=host;x-amz-date, Signature=abc";
+
+    #[test]
+    fn routes_rpc_v2_by_path() {
+        let auth = AUTH.replace("dynamodb", "monitoring");
+        let h = headers(&[("authorization", &auth), ("smithy-protocol", "rpc-v2-cbor")]);
+        let r = route_at(
+            &h,
+            "/service/GraniteServiceVersion20100801/operation/GetMetricData",
+            &[],
+            b"",
+        );
+        assert_eq!(r.protocol, Protocol::Cbor);
+        assert_eq!(r.operation.as_deref(), Some("GetMetricData"));
+        assert_eq!(
+            r.target_prefix.as_deref(),
+            Some("GraniteServiceVersion20100801")
+        );
+        assert_eq!(r.signing_name.as_deref(), Some("monitoring"));
+    }
 
     #[test]
     fn routes_json_by_target() {

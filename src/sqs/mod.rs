@@ -26,6 +26,7 @@ use std::time::Duration;
 use serde_json::Value;
 use tokio::sync::Notify;
 
+use crate::metrics::Datum;
 use crate::protocol::{Fault, Protocol, Reply};
 use crate::queues::{Problem, records};
 use crate::service::{Call, Handled, Listing, Service};
@@ -136,12 +137,37 @@ impl Sqs {
                 .map_err(fault)?;
             let now = tokio::time::Instant::now();
             if !got.is_empty() || now >= deadline {
+                if got.is_empty() {
+                    count(store, "NumberOfEmptyReceives", &name, "Count", 1.0);
+                } else {
+                    count(
+                        store,
+                        "NumberOfMessagesReceived",
+                        &name,
+                        "Count",
+                        got.len() as f64,
+                    );
+                }
                 return messages::received(input, &got);
             }
             let pause = LOOK_AGAIN.min(deadline - now);
             let _ = tokio::time::timeout(pause, arrived).await;
         }
     }
+}
+
+/// Adds to one of a queue's numbers in CloudWatch, as `AWS/SQS` has them.
+fn count(store: &Store, metric: &str, queue: &str, unit: &str, value: f64) {
+    let datum = Datum::value(
+        "AWS/SQS",
+        metric,
+        &[("QueueName", queue)],
+        unit,
+        clock::now(),
+        value,
+    );
+    // Metrics are kept only when CloudWatch is there to set them up.
+    let _ = crate::metrics::records::record(store, &[datum]);
 }
 
 fn context<'a>(call: &Call, store: &'a Store) -> Ctx<'a> {
@@ -243,6 +269,33 @@ impl Service for Sqs {
 
     fn inventory(&self, store: &Store) -> Result<Vec<Listing>, String> {
         inventory::inventory(store)
+    }
+
+    fn gauges(&self, store: &Store, now: u64) -> Vec<Datum> {
+        let Ok(queues) = records::list(store, "") else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for queue in queues {
+            let Ok(counts) = records::counts(store, &queue.name, now * 1000) else {
+                continue;
+            };
+            for (metric, value) in [
+                ("ApproximateNumberOfMessagesVisible", counts.visible),
+                ("ApproximateNumberOfMessagesNotVisible", counts.in_flight),
+                ("ApproximateNumberOfMessagesDelayed", counts.delayed),
+            ] {
+                out.push(Datum::value(
+                    "AWS/SQS",
+                    metric,
+                    &[("QueueName", &queue.name)],
+                    "Count",
+                    now,
+                    value as f64,
+                ));
+            }
+        }
+        out
     }
 
     fn browse(&self, store: &Store, path: &str) -> Result<Value, String> {

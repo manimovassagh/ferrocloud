@@ -63,6 +63,44 @@ impl Service for S3 {
         inventory::inventory(store)
     }
 
+    /// Each bucket's size and object count, as `AWS/S3` has them (AWS
+    /// gives them once a day; here, every minute).
+    fn gauges(&self, store: &Store, now: u64) -> Vec<crate::metrics::Datum> {
+        use crate::metrics::Datum;
+        let Ok(buckets) = crate::objects::records::buckets(store) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for bucket in buckets {
+            let Ok((objects, bytes)) = crate::objects::records::usage(store, &bucket.name) else {
+                continue;
+            };
+            out.push(Datum::value(
+                "AWS/S3",
+                "BucketSizeBytes",
+                &[
+                    ("BucketName", &bucket.name),
+                    ("StorageType", "StandardStorage"),
+                ],
+                "Bytes",
+                now,
+                bytes as f64,
+            ));
+            out.push(Datum::value(
+                "AWS/S3",
+                "NumberOfObjects",
+                &[
+                    ("BucketName", &bucket.name),
+                    ("StorageType", "AllStorageTypes"),
+                ],
+                "Count",
+                now,
+                objects as f64,
+            ));
+        }
+        out
+    }
+
     /// A public read, or a presigned URL opened in a browser, names no
     /// service: those are S3's.
     fn takes_unsigned(&self) -> bool {

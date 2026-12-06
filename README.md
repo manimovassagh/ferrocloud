@@ -30,6 +30,9 @@ aws s3 mb s3://photos
 aws sqs create-queue --queue-name jobs
 aws secretsmanager create-secret --name app/db --secret-string '{"password":"pw"}'
 aws ssm put-parameter --name /app/url --value https://example.com --type String
+aws dynamodb create-table --table-name users --billing-mode PAY_PER_REQUEST \
+    --attribute-definitions AttributeName=id,AttributeType=S --key-schema AttributeName=id,KeyType=HASH
+aws cloudwatch put-metric-data --namespace MyApp --metric-name Signups --value 1
 ```
 
 Any credentials are accepted. On Windows, download the `.zip` from the
@@ -70,10 +73,14 @@ Options: `--port` (default 4566), `--host`, `--data <dir>`, `--ephemeral`
 | STS | `GetCallerIdentity`, `GetSessionToken`, `AssumeRole`, `AssumeRoleWithWebIdentity` |
 | Secrets Manager | Secrets with string or binary values, versions with `AWSCURRENT`, `AWSPREVIOUS` and your own stages, by name or ARN; delete with a recovery window or at once, and restore; filters, tags, batch get, random passwords. Resource policies and KMS keys are kept |
 | SSM Parameter Store | `String`, `StringList` and `SecureString` parameters; versions, history, labels and selectors (`name:3`, `name:label`); paths, recursive and paged; filters, tags. A `SecureString` read without `--with-decryption` comes back unreadable, as on AWS |
+| DynamoDB | Tables with partition and sort keys; conditions, update expressions, projections; queries and scans with filters and paging; global and local secondary indexes; batches; transactions that happen whole or not at all; TTL; tags. Numbers are exact decimals, as on AWS |
+| CloudWatch | Custom metrics (`PutMetricData` with values, value lists or statistic sets), `GetMetricStatistics` and `GetMetricData` with percentiles and metric math (`+ - * /`, `SUM`, `AVG`, `MIN`, `MAX`, `ABS`, `METRICS()`); `ListMetrics`; alarms that are really evaluated against the data (OK, ALARM, INSUFFICIENT_DATA; datapoints to alarm, missing data), with history and tags; dashboards. ferrocloud publishes metrics of its own: requests, errors and latency for every service and operation, and `AWS/S3`, `AWS/SQS` and `AWS/DynamoDB` metrics. Kept for 15 days |
 
 IAM keeps what you create and gives it back; it doesn't enforce it. Every
 request is allowed, whatever the policies say. Encryption settings (KMS
-keys) are kept the same way: values are stored as given.
+keys) are kept the same way: values are stored as given. Alarm actions
+are kept, but nothing is sent until SNS is here; the alarm's history
+says so.
 
 ## The web console
 
@@ -91,7 +98,7 @@ Under `/_ferrocloud/`, for the console and for scripts:
 | `GET health` | Whether it's up, its version and its services |
 | `GET services` | Each service and the operations it supports |
 | `GET inventory` | What each service holds, for the console |
-| `GET browse/<service>/<path>` | More than the inventory, without changing anything: `browse/sqs/<queue>/messages` |
+| `GET browse/<service>/<path>` | More than the inventory, without changing anything: `browse/sqs/<queue>/messages`, `browse/dynamodb/<table>/items`, and `browse/cloudwatch/monitoring/<service>` (a service's requests, errors and latency per minute) |
 | `GET console/` | The web console |
 | `GET requests?after=N` | The requests answered after number N |
 | `GET requests/N` | One request's headers and bodies, secrets masked |
@@ -100,10 +107,10 @@ Under `/_ferrocloud/`, for the console and for scripts:
 
 ## What's next
 
-About 25 services in phases: DynamoDB and KMS; SNS, EventBridge,
-CloudWatch, CloudTrail and SES; Lambda, API Gateway, ECR, ECS and load
+About 25 services in phases: KMS; SNS, EventBridge, CloudWatch
+Logs, CloudTrail and SES; Lambda, API Gateway, ECR, ECS and load
 balancers that really run your code and forward your requests; then
-RDS, ElastiCache, Route 53, ACM, Step Functions, Kinesis and Cognito. See [DESIGN.md](DESIGN.md) for the
+RDS, ElastiCache, Route 53, ACM, Step Functions, Kinesis and Cognito. The console gets a Monitoring view with graphs for each service. See [DESIGN.md](DESIGN.md) for the
 design and the roadmap, and the issues for the plan.
 
 ## Building it

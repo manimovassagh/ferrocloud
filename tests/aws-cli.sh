@@ -313,9 +313,66 @@ gives '/cli/db/url' ssm describe-parameters --parameter-filters Key=Name,Option=
 ssm delete-parameters --names /cli/db/url /cli/db/password /cli/name > /dev/null
 fails_with ParameterNotFound ssm get-parameter --name /cli/name
 
+# DynamoDB: a table with a sort key and an index; writes with
+# conditions, updates, queries, scans, a transaction, expiry.
+ddb() { aws dynamodb "$@"; }
+gives '"CREATING"' ddb create-table --table-name cli-orders \
+    --attribute-definitions AttributeName=pk,AttributeType=S AttributeName=sk,AttributeType=N AttributeName=status,AttributeType=S \
+    --key-schema AttributeName=pk,KeyType=HASH AttributeName=sk,KeyType=RANGE --billing-mode PAY_PER_REQUEST \
+    --global-secondary-indexes 'IndexName=by-status,KeySchema=[{AttributeName=status,KeyType=HASH}],Projection={ProjectionType=ALL}'
+ddb wait table-exists --table-name cli-orders
+fails_with ResourceInUseException ddb create-table --table-name cli-orders \
+    --attribute-definitions AttributeName=pk,AttributeType=S --key-schema AttributeName=pk,KeyType=HASH --billing-mode PAY_PER_REQUEST
+for i in 1 2 3; do
+    ddb put-item --table-name cli-orders --item "{\"pk\":{\"S\":\"ada\"},\"sk\":{\"N\":\"$i\"},\"status\":{\"S\":\"open\"},\"total\":{\"N\":\"${i}0\"}}"
+done
+fails_with ConditionalCheckFailedException ddb put-item --table-name cli-orders \
+    --item '{"pk":{"S":"ada"},"sk":{"N":"1"}}' --condition-expression 'attribute_not_exists(pk)'
+gives '"N": "15"' ddb update-item --table-name cli-orders --key '{"pk":{"S":"ada"},"sk":{"N":"1"}}' \
+    --update-expression 'SET total = total + :five' --expression-attribute-values '{":five":{"N":"5"}}' --return-values UPDATED_NEW
+gives '"Count": 2' ddb query --table-name cli-orders --key-condition-expression 'pk = :p AND sk >= :two' \
+    --expression-attribute-values '{":p":{"S":"ada"},":two":{"N":"2"}}'
+gives '"Count": 3' ddb query --table-name cli-orders --index-name by-status \
+    --key-condition-expression '#s = :open' --expression-attribute-names '{"#s":"status"}' --expression-attribute-values '{":open":{"S":"open"}}'
+gives '"Count": 1' ddb scan --table-name cli-orders --filter-expression 'total > :x' --expression-attribute-values '{":x":{"N":"20"}}'
+fails_with ValidationException ddb get-item --table-name cli-orders --key '{"pk":{"S":"ada"}}'
+fails_with TransactionCanceledException ddb transact-write-items --transact-items \
+    '[{"Delete":{"TableName":"cli-orders","Key":{"pk":{"S":"ada"},"sk":{"N":"2"}}}},{"ConditionCheck":{"TableName":"cli-orders","Key":{"pk":{"S":"ada"},"sk":{"N":"3"}},"ConditionExpression":"attribute_not_exists(pk)"}}]'
+gives '"sk"' ddb get-item --table-name cli-orders --key '{"pk":{"S":"ada"},"sk":{"N":"2"}}'
+gives '"Enabled": true' ddb update-time-to-live --table-name cli-orders --time-to-live-specification Enabled=true,AttributeName=expires
+gives '"ItemCount": 3' ddb describe-table --table-name cli-orders
+gives cli-orders ddb list-tables
+ddb delete-table --table-name cli-orders > /dev/null
+fails_with ResourceNotFoundException ddb describe-table --table-name cli-orders
+
+# CloudWatch: custom metrics, statistics, an alarm that fires, a
+# dashboard; and the request metrics every service gets.
+cw() { aws cloudwatch "$@"; }
+cw put-metric-data --namespace CliApp --metric-name Hits --dimensions Page=home --unit Count --value 3
+cw put-metric-data --namespace CliApp --metric-name Hits --dimensions Page=home --unit Count --value 5
+gives '"Sum": 8.0' cw get-metric-statistics --namespace CliApp --metric-name Hits --dimensions Name=Page,Value=home \
+    --statistics Sum Maximum --period 60 --start-time "$(date -u -d '-5 min' +%FT%TZ)" --end-time "$(date -u -d '+1 min' +%FT%TZ)"
+gives '"Hits"' cw list-metrics --namespace CliApp
+gives '"Values"' cw get-metric-data --start-time "$(date -u -d '-5 min' +%FT%TZ)" --end-time "$(date -u -d '+1 min' +%FT%TZ)" \
+    --metric-data-queries '[{"Id":"h","MetricStat":{"Metric":{"Namespace":"CliApp","MetricName":"Hits","Dimensions":[{"Name":"Page","Value":"home"}]},"Period":60,"Stat":"Sum"},"ReturnData":false},{"Id":"double","Expression":"h * 2"}]'
+fails_with InvalidParameterValue cw put-metric-data --namespace AWS/Mine --metric-name x --value 1
+cw put-metric-alarm --alarm-name cli-hits --namespace CliApp --metric-name Hits --dimensions Name=Page,Value=home \
+    --statistic Sum --period 60 --evaluation-periods 1 --threshold 5 --comparison-operator GreaterThanThreshold
+gives '"StateValue": "ALARM"' cw describe-alarms --alarm-names cli-hits
+gives StateUpdate cw describe-alarm-history --alarm-name cli-hits
+cw set-alarm-state --alarm-name cli-hits --state-value OK --state-reason "by hand"
+gives '"StateValue": "OK"' cw describe-alarms --alarm-names cli-hits
+cw delete-alarms --alarm-names cli-hits
+fails_with ResourceNotFound cw delete-alarms --alarm-names cli-hits
+gives '"DashboardValidationMessages": \[\]' cw put-dashboard --dashboard-name cli-board --dashboard-body '{"widgets":[]}'
+gives cli-board cw list-dashboards
+fails_with ResourceNotFound cw get-dashboard --dashboard-name nope
+cw delete-dashboards --dashboard-names cli-board
+gives '"Requests"' cw list-metrics --namespace ferrocloud --dimensions Name=Service,Value=dynamodb
+
 # Services that aren't here yet: each protocol's "not supported" error
 # reaches the CLI in a form it understands, naming the service.
-fails_with "UnknownOperationException.*the service 'dynamodb'" aws dynamodb list-tables
+fails_with "UnknownOperationException.*the service 'kinesis'" aws kinesis list-streams
 fails_with "the service 'lambda'" aws lambda list-functions
 
 echo "all good"
