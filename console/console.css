@@ -165,8 +165,20 @@ code { font-family: var(--mono); font-size: 12.5px; }
 .container > header { display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
 .container > header h2 { margin: 0; font-size: 15px; font-weight: 750; }
 .container > header .count { color: var(--muted); font-weight: 500; }
-.container > header .info { color: var(--link); font-size: 12px; font-weight: 650; }
+.container > header .info { margin-left: 8px; color: var(--link); font-size: 12px; font-weight: 650; }
 .container > header .actions { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.container > header .titles { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.container > header .titles p { margin: 0; color: var(--muted); font-size: 13px; }
+.container > .toolbar { display: flex; align-items: center; gap: 12px; padding: 10px 18px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.container > .toolbar .filter { flex: 1 1 280px; width: auto; max-width: 520px; }
+.table-tools { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.pager { display: inline-flex; align-items: center; gap: 2px; color: var(--muted); }
+.pager .page { border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; min-width: 26px; height: 26px; border-radius: 6px; cursor: pointer; }
+.pager .page:hover:not(:disabled) { background: color-mix(in srgb, var(--link) 8%, transparent); }
+.pager .page.on { color: var(--link); font-weight: 750; box-shadow: inset 0 -2px 0 var(--link); }
+.pager .page:disabled { color: var(--disabled); cursor: default; }
+.icon-button { display: inline-grid; place-items: center; border: 0; background: none; color: var(--muted); width: 30px; height: 30px; border-radius: 8px; cursor: pointer; }
+.icon-button:hover { color: var(--text); background: color-mix(in srgb, var(--link) 8%, transparent); }
 .container .body { padding: 14px 18px; }
 .container > .button { margin: 12px 18px; }
 
@@ -205,6 +217,13 @@ tbody tr:last-child td { border-bottom: 0; }
 tbody tr { cursor: pointer; }
 tbody tr:hover { background: color-mix(in srgb, var(--link) 5%, transparent); }
 tbody tr.on { background: color-mix(in srgb, var(--link) 10%, transparent); box-shadow: inset 3px 0 0 var(--link); }
+th.sortable { cursor: pointer; user-select: none; }
+th.sortable:hover, th.sorted { color: var(--text); }
+th .sort { color: var(--disabled); font-size: 11px; }
+th.sorted .sort { color: var(--text); }
+th.pick, td.pick { width: 36px; padding-right: 0; }
+td.pick input, th.pick input { accent-color: var(--link); cursor: pointer; }
+tbody tr.chosen { background: color-mix(in srgb, var(--link) 7%, transparent); }
 tr.new td { animation: flash 2s ease-out; }
 @keyframes flash { from { background: color-mix(in srgb, var(--accent) 20%, transparent); } }
 .svc, .name-cell { display: inline-flex; align-items: center; gap: 8px; }
@@ -281,6 +300,15 @@ dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .dropdown { position: absolute; right: 0; top: calc(100% + 6px); background: var(--panel); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 16px 40px -12px #0006; padding: 6px; z-index: 10; min-width: 200px; }
 .dropdown button { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: none; color: var(--text); font: inherit; padding: 8px 10px; border-radius: 8px; cursor: pointer; text-align: left; }
 .dropdown button:hover { background: color-mix(in srgb, var(--link) 8%, transparent); }
+
+.dropdown hr { border: 0; border-top: 1px solid var(--border); margin: 4px 2px; }
+.dropdown button.danger { color: var(--bad); }
+.dropdown button:disabled { color: var(--disabled); cursor: default; background: none; }
+.dropdown.columns { padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.dropdown.columns strong { font-size: 12px; color: var(--muted); }
+.dropdown.columns label { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.dropdown[hidden] { display: none; }
+.caret { font-size: 11px; margin-left: 2px; }
 
 /* --- A bucket and a queue ------------------------------------------------ */
 

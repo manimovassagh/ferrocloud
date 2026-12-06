@@ -1,7 +1,8 @@
 // The frame every page sits in: the top bar (services menu, search,
 // status), the pinned services, a service's own navigation on the left,
 // the panel that opens on the right, and the building blocks pages share:
-// containers, tables, the filter box, breadcrumbs and notices.
+// containers, the filter box, breadcrumbs and notices. Tables are in
+// table.ts, drop-down menus in menu.ts.
 
 import { PINNED, catalogue, icon, look, ordered, serviceTile, tileOf } from "./catalog";
 import { $, type Child, fill, h } from "./dom";
@@ -167,8 +168,14 @@ export function renderSide(route: Route): void {
         {
           href: `#/s/${s.name}`,
           class: i === chosen && !route.path ? "on" : null,
-          onclick: () => {
+          onclick: (e: Event) => {
             state.tab[s.name] = i;
+            // Already on the service's page, the address doesn't change:
+            // draw it again for the kind chosen.
+            if (location.hash === `#/s/${s.name}`) {
+              e.preventDefault();
+              dispatchEvent(new HashChangeEvent("hashchange"));
+            }
           },
         },
         l.title,
@@ -221,7 +228,7 @@ export function heading(title: Child, about: Child, ...actions: Child[]): HTMLEl
 /** A panel with a header: title, count, an Info note, and actions. */
 export function container(
   title: string,
-  options: { count?: number | string; info?: string; actions?: Child[] },
+  options: { count?: number | string; info?: string; about?: string; actions?: Child[]; toolbar?: Child[] },
   ...body: Child[]
 ): HTMLElement {
   return h(
@@ -230,10 +237,15 @@ export function container(
     h(
       "header",
       null,
-      h("h2", null, title, options.count != null ? h("span", { class: "count" }, ` (${options.count})`) : null),
-      options.info ? h("span", { class: "info" }, options.info) : null,
+      h(
+        "div",
+        { class: "titles" },
+        h("h2", null, title, options.count != null ? h("span", { class: "count" }, ` (${options.count})`) : null, options.info ? h("span", { class: "info" }, options.info) : null),
+        options.about ? h("p", null, options.about) : null,
+      ),
       h("div", { class: "actions" }, options.actions ?? []),
     ),
+    options.toolbar ? h("div", { class: "toolbar" }, options.toolbar) : null,
     body,
   );
 }
@@ -270,55 +282,6 @@ export function filterBox(onChange: () => void, placeholder = "Find by name"): H
       onChange();
     },
   });
-}
-
-/** A row of a table: its key (to keep it marked when opened), cells, and what opening it does. */
-export interface Row {
-  key: string | number;
-  cells: Child[];
-  open(): void;
-  /** Columns shown in monospace. */
-  mono?: number[];
-}
-
-/** A table kept up to date by the returned `update`; rows come from `rows()`. */
-export function table(columns: string[], rows: () => Row[], empty: () => HTMLElement): { el: HTMLElement; update(): void } {
-  const body = h("tbody");
-  const wrap = h("div", { class: "table" });
-  let opened: string | number | null = null;
-  const update = () => {
-    const shown = rows();
-    if (!shown.length) {
-      fill(wrap, empty());
-      return;
-    }
-    fill(
-      body,
-      shown.map((row) => {
-        const tr = h(
-          "tr",
-          {
-            class: !$("drawer").hidden && row.key === opened ? "on" : null,
-            onclick: () => {
-              body.querySelectorAll("tr.on").forEach((r) => r.classList.remove("on"));
-              tr.classList.add("on");
-              opened = row.key;
-              row.open();
-            },
-          },
-          row.cells.map((cell, i) =>
-            h("td", { class: row.mono?.includes(i) ? "mono" : null, title: typeof cell === "string" ? cell : null }, cell),
-          ),
-        );
-        return tr;
-      }),
-    );
-    if (!wrap.contains(body)) {
-      fill(wrap, h("table", null, h("thead", null, h("tr", null, columns.map((c) => h("th", null, c)))), body));
-    }
-  };
-  update();
-  return { el: wrap, update };
 }
 
 /** The message shown in an empty table: a title, a line, and a command. */

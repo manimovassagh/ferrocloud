@@ -187,7 +187,8 @@
     refresh: "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7",
     lock: "M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3",
     send: "M4 12 20 4l-6 16-3-7z",
-    trash: "M5 7h14M10 7V4h4v3m-7 0 1 13h8l1-13"
+    trash: "M5 7h14M10 7V4h4v3m-7 0 1 13h8l1-13",
+    gear: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm7.4-3a7.4 7.4 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7.3 7.3 0 0 0-2-1.2L14.5 3h-5l-.4 2.6a7.3 7.3 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7.4 7.4 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7.3 7.3 0 0 0 2 1.2l.4 2.6h5l.4-2.6a7.3 7.3 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"
   };
   function icon(name, size = 18) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -388,8 +389,12 @@
           {
             href: `#/s/${s.name}`,
             class: i === chosen && !route2.path ? "on" : null,
-            onclick: () => {
+            onclick: (e) => {
               state.tab[s.name] = i;
+              if (location.hash === `#/s/${s.name}`) {
+                e.preventDefault();
+                dispatchEvent(new HashChangeEvent("hashchange"));
+              }
             }
           },
           l.title,
@@ -435,10 +440,15 @@
       h(
         "header",
         null,
-        h("h2", null, title, options.count != null ? h("span", { class: "count" }, ` (${options.count})`) : null),
-        options.info ? h("span", { class: "info" }, options.info) : null,
+        h(
+          "div",
+          { class: "titles" },
+          h("h2", null, title, options.count != null ? h("span", { class: "count" }, ` (${options.count})`) : null, options.info ? h("span", { class: "info" }, options.info) : null),
+          options.about ? h("p", null, options.about) : null
+        ),
         h("div", { class: "actions" }, options.actions ?? [])
       ),
+      options.toolbar ? h("div", { class: "toolbar" }, options.toolbar) : null,
       body
     );
   }
@@ -469,44 +479,6 @@
         onChange();
       }
     });
-  }
-  function table(columns, rows, empty2) {
-    const body = h("tbody");
-    const wrap = h("div", { class: "table" });
-    let opened = null;
-    const update2 = () => {
-      const shown = rows();
-      if (!shown.length) {
-        fill(wrap, empty2());
-        return;
-      }
-      fill(
-        body,
-        shown.map((row) => {
-          const tr = h(
-            "tr",
-            {
-              class: !$("drawer").hidden && row.key === opened ? "on" : null,
-              onclick: () => {
-                body.querySelectorAll("tr.on").forEach((r) => r.classList.remove("on"));
-                tr.classList.add("on");
-                opened = row.key;
-                row.open();
-              }
-            },
-            row.cells.map(
-              (cell, i) => h("td", { class: row.mono?.includes(i) ? "mono" : null, title: typeof cell === "string" ? cell : null }, cell)
-            )
-          );
-          return tr;
-        })
-      );
-      if (!wrap.contains(body)) {
-        fill(wrap, h("table", null, h("thead", null, h("tr", null, columns.map((c) => h("th", null, c)))), body));
-      }
-    };
-    update2();
-    return { el: wrap, update: update2 };
   }
   function empty(title, line2, command) {
     return h("div", { class: "empty" }, h("strong", null, title), line2 ? h("p", null, line2) : null, command ? h("code", null, command) : null);
@@ -644,6 +616,290 @@
     }
   }
 
+  // menu.ts
+  var openMenu = null;
+  function closeOpen() {
+    openMenu?.setAttribute("hidden", "");
+    openMenu?.previousElementSibling?.setAttribute("aria-expanded", "false");
+    openMenu = null;
+  }
+  addEventListener("click", closeOpen);
+  addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeOpen();
+  });
+  function dropdown(label, items, kind = "") {
+    const list = h("div", { class: "dropdown", role: "menu", hidden: true });
+    const toggle = h(
+      "button",
+      { class: `button ${kind}`, "aria-haspopup": "menu", "aria-expanded": "false" },
+      label,
+      h("span", { class: "caret" }, "▾")
+    );
+    toggle.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const wasOpen = openMenu === list;
+      closeOpen();
+      if (wasOpen) return;
+      fill(
+        list,
+        items().map((item) => [
+          item.divider ? h("hr") : null,
+          h(
+            "button",
+            {
+              role: "menuitem",
+              class: item.danger ? "danger" : null,
+              disabled: item.disabled ?? false,
+              onclick: (event) => {
+                event.stopPropagation();
+                closeOpen();
+                item.run();
+              }
+            },
+            item.label
+          )
+        ])
+      );
+      list.hidden = false;
+      toggle.setAttribute("aria-expanded", "true");
+      openMenu = list;
+    });
+    return h("span", { class: "dropdown-holder" }, toggle, list);
+  }
+
+  // table.ts
+  function sortValue(value, cell) {
+    if (typeof value === "number" || typeof value === "string") return value;
+    const text = cell instanceof Node ? cell.textContent ?? "" : String(cell ?? "");
+    const size = /^([\d.,]+)\s*(B|KB|MB|GB|TB)$/.exec(text.trim());
+    if (size) {
+      const units = ["B", "KB", "MB", "GB", "TB"];
+      return parseFloat(size[1].replace(/,/g, "")) * 1024 ** units.indexOf(size[2]);
+    }
+    const number = /^-?[\d,]+(\.\d+)?(\s*ms)?$/.test(text.trim()) ? parseFloat(text.replace(/,/g, "")) : NaN;
+    return Number.isNaN(number) ? text.toLowerCase() : number;
+  }
+  function compare(a, b) {
+    if (typeof a === "number" && typeof b === "number") return a - b;
+    return String(a).localeCompare(String(b), void 0, { numeric: true });
+  }
+  function remembered(id) {
+    try {
+      return JSON.parse(localStorage.getItem(`ferrocloud.hidden.${id}`) ?? "[]");
+    } catch {
+      return [];
+    }
+  }
+  function remember(id, hidden) {
+    try {
+      localStorage.setItem(`ferrocloud.hidden.${id}`, JSON.stringify(hidden));
+    } catch {
+    }
+  }
+  function table(options) {
+    const size = options.pageSize ?? 50;
+    let sortBy = options.sort?.column ?? -1;
+    let down = options.sort?.down ?? false;
+    let page = 0;
+    let hidden = remembered(options.id);
+    const chosen = /* @__PURE__ */ new Set();
+    const body = h("tbody");
+    const head = h("thead");
+    const wrap = h("div", { class: "table" });
+    const pager = h("span", { class: "pager" });
+    let opened = null;
+    let all = [];
+    const told = () => options.onSelect?.([...chosen]);
+    const choose = (row, on) => {
+      if (options.select === "one") chosen.clear();
+      if (on) chosen.add(row.key);
+      else chosen.delete(row.key);
+      draw();
+      told();
+    };
+    const shownColumns = () => options.columns.map((_, i) => i).filter((i) => i === 0 || !hidden.includes(i));
+    const drawHead = (rows) => {
+      const pickable = rows.filter((r) => !r.fixed);
+      const allChosen = pickable.length > 0 && pickable.every((r) => chosen.has(r.key));
+      const selectCell = options.select === "many" ? h(
+        "th",
+        { class: "pick" },
+        h("input", {
+          type: "checkbox",
+          "aria-label": "Choose all on this page",
+          checked: allChosen,
+          onchange: (e) => {
+            const on = e.target.checked;
+            pickable.forEach((r) => on ? chosen.add(r.key) : chosen.delete(r.key));
+            draw();
+            told();
+          }
+        })
+      ) : options.select === "one" ? h("th", { class: "pick" }) : null;
+      fill(
+        head,
+        h(
+          "tr",
+          null,
+          selectCell,
+          shownColumns().map((i) => {
+            const column = options.columns[i];
+            if (column.unsorted) return h("th", null, column.title);
+            const mark = sortBy === i ? down ? " ▼" : " ▲" : "";
+            return h(
+              "th",
+              {
+                class: `sortable${sortBy === i ? " sorted" : ""}`,
+                "aria-sort": sortBy === i ? down ? "descending" : "ascending" : "none",
+                onclick: () => {
+                  down = sortBy === i ? !down : false;
+                  sortBy = i;
+                  page = 0;
+                  draw();
+                }
+              },
+              column.title,
+              h("span", { class: "sort" }, mark || " ↕")
+            );
+          })
+        )
+      );
+    };
+    const drawPager = (pages) => {
+      const go = (to) => h(
+        "button",
+        { class: `page${to === page ? " on" : ""}`, onclick: () => (page = to, draw()) },
+        String(to + 1)
+      );
+      const numbers = [];
+      for (let i = 0; i < pages; i++) {
+        if (i === 0 || i === pages - 1 || Math.abs(i - page) <= 1) numbers.push(go(i));
+        else if (numbers[numbers.length - 1] !== "…") numbers.push("…");
+      }
+      fill(
+        pager,
+        h("button", { class: "page", disabled: page === 0, "aria-label": "Previous page", onclick: () => (page -= 1, draw()) }, "‹"),
+        numbers,
+        h("button", { class: "page", disabled: page >= pages - 1, "aria-label": "Next page", onclick: () => (page += 1, draw()) }, "›")
+      );
+    };
+    function draw() {
+      const keys = new Set(all.map((r) => r.key));
+      let dropped = false;
+      for (const key of chosen) {
+        if (!keys.has(key)) {
+          chosen.delete(key);
+          dropped = true;
+        }
+      }
+      if (dropped) told();
+      if (!all.length) {
+        fill(wrap, options.empty());
+        fill(pager);
+        return;
+      }
+      const sorted = sortBy < 0 ? all : [...all].sort((a, b) => {
+        const by = compare(sortValue(a.values?.[sortBy], a.cells[sortBy]), sortValue(b.values?.[sortBy], b.cells[sortBy]));
+        return down ? -by : by;
+      });
+      const pages = Math.max(1, Math.ceil(sorted.length / size));
+      page = Math.min(page, pages - 1);
+      const rows = sorted.slice(page * size, page * size + size);
+      drawHead(rows);
+      drawPager(pages);
+      fill(
+        body,
+        rows.map((row) => {
+          const isChosen = chosen.has(row.key);
+          const pick = options.select && !row.fixed ? h(
+            "td",
+            { class: "pick", onclick: (e) => e.stopPropagation() },
+            h("input", {
+              type: options.select === "one" ? "radio" : "checkbox",
+              name: options.id,
+              checked: isChosen,
+              "aria-label": "Choose this row",
+              onchange: (e) => choose(row, e.target.checked)
+            })
+          ) : options.select ? h("td", { class: "pick" }) : null;
+          const tr = h(
+            "tr",
+            {
+              class: [isChosen ? "chosen" : "", !$("drawer").hidden && row.key === opened ? "on" : ""].join(" ").trim() || null,
+              onclick: () => {
+                body.querySelectorAll("tr.on").forEach((r) => r.classList.remove("on"));
+                tr.classList.add("on");
+                opened = row.key;
+                row.open();
+              }
+            },
+            pick,
+            shownColumns().map(
+              (i) => h(
+                "td",
+                { class: options.columns[i].mono ? "mono" : null, title: typeof row.cells[i] === "string" ? row.cells[i] : null },
+                row.cells[i]
+              )
+            )
+          );
+          return tr;
+        })
+      );
+      if (!wrap.contains(body)) fill(wrap, h("table", null, head, body));
+    }
+    const settings = h("div", { class: "dropdown columns", hidden: true, onclick: (e) => e.stopPropagation() });
+    const gear = h("button", {
+      class: "icon-button",
+      title: "Columns",
+      "aria-label": "Choose the columns shown",
+      onclick: (e) => {
+        e.stopPropagation();
+        settings.hidden = !settings.hidden;
+        if (settings.hidden) return;
+        fill(
+          settings,
+          h("strong", null, "Columns shown"),
+          options.columns.map(
+            (column, i) => h(
+              "label",
+              null,
+              h("input", {
+                type: "checkbox",
+                checked: i === 0 || !hidden.includes(i),
+                disabled: i === 0,
+                onchange: (event) => {
+                  const on = event.target.checked;
+                  hidden = on ? hidden.filter((x) => x !== i) : [...hidden, i];
+                  remember(options.id, hidden);
+                  draw();
+                }
+              }),
+              column.title
+            )
+          )
+        );
+      }
+    });
+    gear.append(icon("gear", 18));
+    addEventListener("click", () => settings.hidden = true);
+    const update2 = () => {
+      all = options.rows();
+      draw();
+    };
+    update2();
+    return {
+      el: wrap,
+      tools: h("div", { class: "table-tools" }, pager, h("span", { class: "dropdown-holder" }, gear, settings)),
+      update: update2,
+      chosen: () => [...chosen],
+      clearChoice: () => {
+        chosen.clear();
+        draw();
+        told();
+      }
+    };
+  }
+
   // requests.ts
   function statusPill(r) {
     return h("span", { class: `status ${r.status < 400 ? "ok" : "bad"}` }, r.error ? `${r.status} ${r.error}` : String(r.status));
@@ -655,10 +911,16 @@
     return services().find((s) => s.name === name)?.title ?? name;
   }
   var requestsPage = (main) => {
-    const shown = table(
-      ["Time", "Service", "Operation", "Resource", "Status", "Sent by", "Took"],
-      () => state.requests.filter((r) => matches([r.service, r.operation, r.resource, r.status, r.error])).slice().reverse().map((r) => ({
+    const shown = table({
+      id: "requests",
+      columns: ["Time", "Service", "Operation", "Resource", "Status", "Sent by", "Took"].map((title) => ({
+        title,
+        mono: title === "Time" || title === "Took"
+      })),
+      sort: { column: 0, down: true },
+      rows: () => state.requests.filter((r) => matches([r.service, r.operation, r.resource, r.status, r.error])).slice().reverse().map((r) => ({
         key: r.id,
+        values: [r.time, r.service, operation(r), r.resource, r.status, sender(r.user_agent), r.duration_ms],
         cells: [
           time(r.time),
           h("span", { class: "svc" }, r.service ? serviceTile(r.service, 22) : null, r.service ? serviceTitle(r.service) : "—"),
@@ -668,14 +930,17 @@
           sender(r.user_agent),
           `${r.duration_ms} ms`
         ],
-        mono: [0, 6],
         open: () => void openRequest(r)
       })),
-      () => state.filter ? empty("Nothing matches the filter") : empty("No requests yet", "Point a tool at this emulator and its requests appear here as they're answered:", `AWS_ENDPOINT_URL=${location.origin} aws s3 ls`)
-    );
+      empty: () => state.filter ? empty("Nothing matches the filter") : empty("No requests yet", "Point a tool at this emulator and its requests appear here as they're answered:", `AWS_ENDPOINT_URL=${location.origin} aws s3 ls`)
+    });
     const box = container(
       "Requests",
-      { count: state.requests.length, info: "Live", actions: [filterBox(() => shown.update(), "Filter by service, operation, resource, status")] },
+      {
+        count: state.requests.length,
+        info: "Live",
+        toolbar: [filterBox(() => shown.update(), "Filter by service, operation, resource, status"), shown.tools]
+      },
       shown.el
     );
     main.replaceChildren(
@@ -989,19 +1254,11 @@
   function createMenu() {
     const makers = Object.entries(BROWSERS).filter(([, b]) => b.create);
     if (!makers.length) return null;
-    const menu = h(
-      "div",
-      { class: "dropdown", hidden: true },
-      makers.map(
-        ([name, b]) => h("button", { onclick: () => b.create?.() }, serviceTile(name, 22), `Create ${b.noun ?? "one"}`)
-      )
+    return dropdown(
+      [icon("plus", 16), "Create"],
+      () => makers.map(([name, b]) => ({ label: [serviceTile(name, 22), ` Create ${b.noun ?? "one"}`], run: () => b.create?.() })),
+      "primary"
     );
-    const toggle = iconButton("plus", "Create", (e) => {
-      e.stopPropagation();
-      menu.hidden = !menu.hidden;
-    }, "primary");
-    addEventListener("click", () => menu.hidden = true, { once: true });
-    return h("span", { class: "dropdown-holder" }, toggle, menu);
   }
   function reset() {
     confirmDanger({
@@ -1083,6 +1340,26 @@
       next: text(doc, "IsTruncated") === "true" ? text(doc, "NextContinuationToken") : null
     };
   }
+  async function allKeys(bucket, prefix = "") {
+    const keys = [];
+    let token = null;
+    do {
+      const query = new URLSearchParams({ "list-type": "2", prefix, "max-keys": String(PAGE) });
+      if (token) query.set("continuation-token", token);
+      const response = await s3("GET", `/${encodeURIComponent(bucket)}?${query}`);
+      const doc = new DOMParser().parseFromString(await response.text(), "application/xml");
+      keys.push(...[...doc.getElementsByTagName("Contents")].map((el) => el.getElementsByTagName("Key")[0]?.textContent ?? ""));
+      token = doc.getElementsByTagName("IsTruncated")[0]?.textContent === "true" ? doc.getElementsByTagName("NextContinuationToken")[0]?.textContent ?? null : null;
+    } while (token);
+    return keys;
+  }
+  var xmlText = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  async function deleteKeys(bucket, keys) {
+    for (let i = 0; i < keys.length; i += PAGE) {
+      const objects = keys.slice(i, i + PAGE).map((key) => `<Object><Key>${xmlText(key)}</Key></Object>`).join("");
+      await s3("POST", `/${encodeURIComponent(bucket)}?delete`, `<Delete><Quiet>true</Quiet>${objects}</Delete>`, { "content-type": "application/xml" });
+    }
+  }
   async function openObject(bucket, object, reload) {
     const url = objectUrl(bucket, object.key);
     const name = object.key.split("/").pop() ?? object.key;
@@ -1158,23 +1435,67 @@
     let next = null;
     let problem = "";
     const status = h("span");
-    const shown = table(
-      ["Name", "Size", "Last modified"],
-      () => [
+    const shown = table({
+      id: "s3-objects",
+      columns: [{ title: "Name" }, { title: "Size" }, { title: "Last modified", mono: true }],
+      select: "many",
+      sort: { column: 0 },
+      rows: () => [
         ...folders.filter((f) => matches([f])).map((f) => ({
           key: f,
+          fixed: true,
+          // Folders sort ahead of objects either way.
+          values: [` ${f}`, -1, ""],
           cells: [h("span", { class: "name-cell folder" }, icon("folder", 17), f.slice(prefix.length)), "—", ""],
           open: () => location.hash = folderHref(bucket, f)
         })),
         ...objects.filter((o) => matches([o.key])).map((o) => ({
           key: o.key,
+          values: [o.key, o.size, o.modified],
           cells: [h("span", { class: "name-cell" }, icon("file", 17), o.key.slice(prefix.length)), bytes(o.size), o.modified],
-          mono: [2],
           open: () => void openObject(bucket, o, () => void load(false))
         }))
       ],
-      () => problem ? empty(problem) : empty("This folder is empty", "Drop files here, click Upload, or copy one in:", `aws s3 cp ./file.txt s3://${bucket}/${prefix}`)
-    );
+      empty: () => problem ? empty(problem) : empty("This folder is empty", "Drop files here, click Upload, or copy one in:", `aws s3 cp ./file.txt s3://${bucket}/${prefix}`)
+    });
+    const objectActions = dropdown("Actions", () => {
+      const keys = shown.chosen().map(String);
+      const one = keys.length === 1 ? objects.find((o) => o.key === keys[0]) : void 0;
+      return [
+        {
+          label: "Download",
+          disabled: !one,
+          run: () => {
+            if (!one) return;
+            const link = h("a", { href: objectUrl(bucket, one.key), download: one.key.split("/").pop() ?? one.key });
+            link.click();
+          }
+        },
+        {
+          label: "Copy URL",
+          disabled: !one,
+          run: () => one && void navigator.clipboard?.writeText(location.origin + objectUrl(bucket, one.key))
+        },
+        {
+          label: keys.length > 1 ? `Delete ${keys.length} objects` : "Delete",
+          danger: true,
+          divider: true,
+          disabled: !keys.length,
+          run: () => confirmDanger({
+            title: keys.length > 1 ? `Delete ${keys.length} objects?` : `Delete ${keys[0]}?`,
+            warning: `${plural(keys.length, "object")} in ${bucket} ${keys.length > 1 ? "are" : "is"} deleted. This can't be undone.`,
+            typeName: keys.length > 1 ? "delete" : void 0,
+            action: "Delete",
+            run: async () => {
+              await deleteKeys(bucket, keys);
+              notice(`Deleted ${plural(keys.length, "object")}`);
+              shown.clearChoice();
+              void load(false);
+            }
+          })
+        }
+      ];
+    });
     const more = button("Show more", () => void load(true));
     more.hidden = true;
     async function load(append2) {
@@ -1232,7 +1553,8 @@
         "Objects",
         {
           info: "Drop files anywhere to upload",
-          actions: [filterBox(() => shown.update(), "Find objects by prefix"), iconButton("upload", "Upload", () => picker.click(), "primary"), picker]
+          actions: [objectActions, iconButton("upload", "Upload", () => picker.click(), "primary"), picker],
+          toolbar: [filterBox(() => shown.update(), "Find objects by name"), shown.tools]
         },
         shown.el,
         more
@@ -1279,8 +1601,48 @@
       open.enable(Boolean(name.value) && !problem);
     });
   }
+  function bucketActions(chosen, done) {
+    const bucket = chosen[0]?.cells[0] ?? "";
+    const objects = Number(chosen[0]?.detail.objects ?? 0);
+    return [
+      { label: "Open", run: () => location.hash = `#/s/s3/${encodeURIComponent(bucket)}/` },
+      { label: "Copy ARN", run: () => void navigator.clipboard?.writeText(`arn:aws:s3:::${bucket}`) },
+      {
+        label: "Empty",
+        divider: true,
+        disabled: objects === 0,
+        run: () => confirmDanger({
+          title: `Empty bucket "${bucket}"?`,
+          warning: `Every object in it is deleted: ${plural(objects, "object")}. The bucket stays. This can't be undone.`,
+          typeName: "permanently delete",
+          action: "Empty",
+          run: async () => {
+            await deleteKeys(bucket, await allKeys(bucket));
+            notice(`Emptied ${bucket}`);
+            done();
+          }
+        })
+      },
+      {
+        label: "Delete",
+        danger: true,
+        run: () => confirmDanger({
+          title: `Delete bucket "${bucket}"?`,
+          warning: objects ? `It still holds ${plural(objects, "object")}: empty it first, as S3 only deletes an empty bucket.` : "The bucket is deleted. This can't be undone.",
+          typeName: bucket,
+          action: "Delete bucket",
+          run: async () => {
+            await s3("DELETE", `/${encodeURIComponent(bucket)}`);
+            notice(`Deleted bucket ${bucket}`);
+            done();
+          }
+        })
+      }
+    ];
+  }
   var s3Browser = {
     noun: "bucket",
+    actions: bucketActions,
     open: (item) => location.hash = `#/s/s3/${encodeURIComponent(item.cells[0])}/`,
     page: bucketPage,
     create: newBucket
@@ -1315,34 +1677,49 @@
       );
       return null;
     }
+    const tab = Math.min(state.tab[name] ?? 0, s.listings.length - 1);
     const listing = () => {
       const current2 = service(name) ?? s;
-      return current2.listings[Math.min(state.tab[name] ?? 0, current2.listings.length - 1)];
+      return current2.listings[Math.min(tab, current2.listings.length - 1)];
     };
-    const shown = table(
-      listing().columns,
-      () => filtered(listing().items).map((item) => ({
+    const columns = listing().columns;
+    const chosenItems = () => {
+      const keys = new Set(shown.chosen());
+      return listing().items.filter((item) => keys.has(item.cells[0]));
+    };
+    const shown = table({
+      id: `${name}-${tab}`,
+      columns: columns.map((title2) => ({ title: title2, mono: title2 === "ARN" })),
+      sort: { column: 0 },
+      select: browser?.actions ? "one" : void 0,
+      rows: () => filtered(listing().items).map((item) => ({
         key: item.cells[0],
         cells: item.cells,
-        mono: [listing().columns.indexOf("ARN")],
         open: () => browser?.open ? browser.open(item) : openDrawer(item.cells[0], h("h3", null, "Record"), h("pre", null, JSON.stringify(expanded(item.detail), null, 2)))
       })),
-      () => state.filter ? empty("Nothing matches the filter") : empty(`No ${listing().title.toLowerCase()} yet`, "Create one with the AWS CLI, an SDK or Terraform, and it shows up here.")
-    );
+      empty: () => state.filter ? empty("Nothing matches the filter") : empty(`No ${listing().title.toLowerCase()} yet`, "Create one with the AWS CLI, an SDK or Terraform, and it shows up here.")
+    });
+    const actions = browser?.actions ? dropdown("Actions", () => {
+      const chosen = chosenItems();
+      const items = browser.actions?.(chosen, () => shown.clearChoice()) ?? [];
+      return chosen.length ? items : items.map((item) => ({ ...item, disabled: true }));
+    }) : null;
     const create = browser?.create ? iconButton("plus", `Create ${browser.noun ?? "one"}`, () => browser.create?.(), "primary") : null;
-    main.replaceChildren(
-      crumbs([s.title, `#/s/${name}`], [listing().title, null]),
-      heading(title, look(name).about),
-      container(
-        listing().title,
-        { count: listing().items.length, actions: [filterBox(() => shown.update()), create] },
-        shown.el
-      )
+    const box = container(
+      listing().title,
+      {
+        count: listing().items.length,
+        about: look(name).about,
+        actions: [actions, create],
+        toolbar: [filterBox(() => shown.update(), `Find ${listing().title.toLowerCase()} by name`), shown.tools]
+      },
+      shown.el
     );
+    main.replaceChildren(crumbs([s.title, `#/s/${name}`], [listing().title, null]), heading(title, null), box);
     return () => {
       if (!service(name)) return;
-      const header = main.querySelector(".container h2 .count");
-      if (header) header.textContent = ` (${listing().items.length})`;
+      const count = box.querySelector("h2 .count");
+      if (count) count.textContent = ` (${listing().items.length})`;
       shown.update();
     };
   };
@@ -1402,6 +1779,41 @@
   function figure(label, value, tone = "") {
     return h("div", { class: `figure ${tone}` }, h("span", null, label), h("strong", null, value));
   }
+  function purgeQueue(name, done) {
+    confirmDanger({
+      title: `Purge ${name}?`,
+      warning: "Every message in the queue is deleted, those in flight and delayed too. This can't be undone.",
+      typeName: "purge",
+      action: "Purge",
+      run: async () => {
+        await sqs("PurgeQueue", { QueueUrl: queueUrl(name) });
+        notice(`Purged ${name}`);
+        done();
+      }
+    });
+  }
+  function deleteQueue(name, done) {
+    confirmDanger({
+      title: `Delete queue ${name}?`,
+      warning: "The queue and every message in it are deleted. This can't be undone.",
+      typeName: name,
+      action: "Delete queue",
+      run: async () => {
+        await sqs("DeleteQueue", { QueueUrl: queueUrl(name) });
+        notice(`Deleted ${name}`);
+        done();
+      }
+    });
+  }
+  function queueActions(chosen, done) {
+    const name = chosen[0]?.cells[0] ?? "";
+    return [
+      { label: "Open", run: () => location.hash = `#/s/sqs/${encodeURIComponent(name)}` },
+      { label: "Copy URL", run: () => void navigator.clipboard?.writeText(queueUrl(name)) },
+      { label: "Purge", divider: true, run: () => purgeQueue(name, done) },
+      { label: "Delete", danger: true, run: () => deleteQueue(name, done) }
+    ];
+  }
   function queuePage(main, path) {
     const name = decodeURIComponent(path.split("/")[0]);
     const url = queueUrl(name);
@@ -1446,16 +1858,17 @@
         )
       );
     };
-    const list = table(
-      ["Sent", "Body", "Group", "Received", "State"],
-      () => messages.map((m) => ({
+    const list = table({
+      id: "sqs-messages",
+      columns: [{ title: "Sent", mono: true }, { title: "Body", mono: true }, { title: "Group" }, { title: "Received" }, { title: "State" }],
+      rows: () => messages.map((m) => ({
         key: m.id,
+        values: [Date.parse(m.sent), m.body, m.group ?? "", m.receives, m.state],
         cells: [time(Date.parse(m.sent)), m.body.length > 80 ? `${m.body.slice(0, 80)}…` : m.body, m.group ?? "", String(m.receives), stateLabel(m.state)],
-        mono: [0, 1],
         open: () => openMessage(m)
       })),
-      () => problem ? empty(problem) : empty("No messages", "Send one above, or from your code:", `aws sqs send-message --queue-url ${url} --message-body hello`)
-    );
+      empty: () => problem ? empty(problem) : empty("No messages", "Send one above, or from your code:", `aws sqs send-message --queue-url ${url} --message-body hello`)
+    });
     async function load() {
       try {
         messages = (await get(`browse/sqs/${encodeURIComponent(name)}/messages`)).messages;
@@ -1486,28 +1899,8 @@
         notice(e.message, "bad");
       }
     };
-    const purge = () => confirmDanger({
-      title: `Purge ${name}?`,
-      warning: "Every message in the queue is deleted, those in flight and delayed too. This can't be undone.",
-      typeName: "purge",
-      action: "Purge",
-      run: async () => {
-        await sqs("PurgeQueue", { QueueUrl: url });
-        notice(`Purged ${name}`);
-        void load();
-      }
-    });
-    const remove = () => confirmDanger({
-      title: `Delete queue ${name}?`,
-      warning: "The queue and every message in it are deleted. This can't be undone.",
-      typeName: name,
-      action: "Delete queue",
-      run: async () => {
-        await sqs("DeleteQueue", { QueueUrl: url });
-        notice(`Deleted ${name}`);
-        location.hash = "#/s/sqs";
-      }
-    });
+    const purge = () => purgeQueue(name, () => void load());
+    const remove = () => deleteQueue(name, () => location.hash = "#/s/sqs");
     main.replaceChildren(
       crumbs(["SQS", "#/s/sqs"], ["Queues", "#/s/sqs"], [name, null]),
       heading(
@@ -1540,7 +1933,7 @@
           { class: "c12" },
           container(
             "Messages",
-            { info: "Looked at, not received", actions: [iconButton("refresh", "Refresh", () => void load())] },
+            { info: "Looked at, not received", actions: [iconButton("refresh", "Refresh", () => void load())], toolbar: [h("span"), list.tools] },
             list.el
           )
         )
@@ -1605,6 +1998,7 @@
   }
   var sqsBrowser = {
     noun: "queue",
+    actions: queueActions,
     open: (item) => location.hash = `#/s/sqs/${encodeURIComponent(item.cells[0])}`,
     page: queuePage,
     create: newQueue

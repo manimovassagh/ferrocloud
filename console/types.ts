@@ -1,6 +1,8 @@
 // What the emulator's own API (/_ferrocloud/) answers, and the shapes
 // the console's pages share.
 
+import type { MenuItem } from "./menu";
+
 export interface Health {
   status: string;
   version: string;
@@ -87,6 +89,11 @@ export interface Browser {
   open?(item: Item): void;
   page?(main: HTMLElement, path: string): Update;
   create?(): void;
+  /**
+   * What can be done with the rows chosen in its list (one at a time):
+   * the entries of the list's Actions menu. `done` refreshes the list.
+   */
+  actions?(chosen: Item[], done: () => void): MenuItem[];
   /** What `create` makes, for its button: "bucket". */
   noun?: string;
 }

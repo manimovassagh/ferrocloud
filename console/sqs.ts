@@ -7,9 +7,10 @@
 import { icon, serviceTile } from "./catalog";
 import { copy, h, time } from "./dom";
 import { confirmDanger, dialog } from "./dialog";
-import { button, container, crumbs, empty, heading, iconButton, notice, openDrawer, table } from "./frame";
+import { button, container, crumbs, empty, heading, iconButton, notice, openDrawer } from "./frame";
 import { field, radioTiles, textInput } from "./form";
 import { get, service, state } from "./state";
+import { table } from "./table";
 import type { Browser, Item, Update } from "./types";
 
 /** A message as the emulator shows it to the console. */
@@ -89,6 +90,47 @@ function figure(label: string, value: string, tone = ""): HTMLElement {
   return h("div", { class: `figure ${tone}` }, h("span", null, label), h("strong", null, value));
 }
 
+/** Asks, then deletes every message in a queue. */
+function purgeQueue(name: string, done: () => void): void {
+  confirmDanger({
+    title: `Purge ${name}?`,
+    warning: "Every message in the queue is deleted, those in flight and delayed too. This can't be undone.",
+    typeName: "purge",
+    action: "Purge",
+    run: async () => {
+      await sqs("PurgeQueue", { QueueUrl: queueUrl(name) });
+      notice(`Purged ${name}`);
+      done();
+    },
+  });
+}
+
+/** Asks for the queue's name, then deletes it. */
+function deleteQueue(name: string, done: () => void): void {
+  confirmDanger({
+    title: `Delete queue ${name}?`,
+    warning: "The queue and every message in it are deleted. This can't be undone.",
+    typeName: name,
+    action: "Delete queue",
+    run: async () => {
+      await sqs("DeleteQueue", { QueueUrl: queueUrl(name) });
+      notice(`Deleted ${name}`);
+      done();
+    },
+  });
+}
+
+/** What the Actions menu offers for the queue chosen in the list. */
+function queueActions(chosen: Item[], done: () => void) {
+  const name = chosen[0]?.cells[0] ?? "";
+  return [
+    { label: "Open", run: () => (location.hash = `#/s/sqs/${encodeURIComponent(name)}`) },
+    { label: "Copy URL", run: () => void navigator.clipboard?.writeText(queueUrl(name)) },
+    { label: "Purge", divider: true, run: () => purgeQueue(name, done) },
+    { label: "Delete", danger: true, run: () => deleteQueue(name, done) },
+  ];
+}
+
 function queuePage(main: HTMLElement, path: string): Update {
   const name = decodeURIComponent(path.split("/")[0]);
   const url = queueUrl(name);
@@ -135,17 +177,18 @@ function queuePage(main: HTMLElement, path: string): Update {
     );
   };
 
-  const list = table(
-    ["Sent", "Body", "Group", "Received", "State"],
-    () =>
+  const list = table({
+    id: "sqs-messages",
+    columns: [{ title: "Sent", mono: true }, { title: "Body", mono: true }, { title: "Group" }, { title: "Received" }, { title: "State" }],
+    rows: () =>
       messages.map((m) => ({
         key: m.id,
+        values: [Date.parse(m.sent), m.body, m.group ?? "", m.receives, m.state],
         cells: [time(Date.parse(m.sent)), m.body.length > 80 ? `${m.body.slice(0, 80)}…` : m.body, m.group ?? "", String(m.receives), stateLabel(m.state)],
-        mono: [0, 1],
         open: () => openMessage(m),
       })),
-    () => (problem ? empty(problem) : empty("No messages", "Send one above, or from your code:", `aws sqs send-message --queue-url ${url} --message-body hello`)),
-  );
+    empty: () => (problem ? empty(problem) : empty("No messages", "Send one above, or from your code:", `aws sqs send-message --queue-url ${url} --message-body hello`)),
+  });
 
   async function load(): Promise<void> {
     try {
@@ -178,30 +221,8 @@ function queuePage(main: HTMLElement, path: string): Update {
       notice((e as Error).message, "bad");
     }
   };
-  const purge = () =>
-    confirmDanger({
-      title: `Purge ${name}?`,
-      warning: "Every message in the queue is deleted, those in flight and delayed too. This can't be undone.",
-      typeName: "purge",
-      action: "Purge",
-      run: async () => {
-        await sqs("PurgeQueue", { QueueUrl: url });
-        notice(`Purged ${name}`);
-        void load();
-      },
-    });
-  const remove = () =>
-    confirmDanger({
-      title: `Delete queue ${name}?`,
-      warning: "The queue and every message in it are deleted. This can't be undone.",
-      typeName: name,
-      action: "Delete queue",
-      run: async () => {
-        await sqs("DeleteQueue", { QueueUrl: url });
-        notice(`Deleted ${name}`);
-        location.hash = "#/s/sqs";
-      },
-    });
+  const purge = () => purgeQueue(name, () => void load());
+  const remove = () => deleteQueue(name, () => (location.hash = "#/s/sqs"));
 
   main.replaceChildren(
     crumbs(["SQS", "#/s/sqs"], ["Queues", "#/s/sqs"], [name, null]),
@@ -235,7 +256,7 @@ function queuePage(main: HTMLElement, path: string): Update {
         { class: "c12" },
         container(
           "Messages",
-          { info: "Looked at, not received", actions: [iconButton("refresh", "Refresh", () => void load())] },
+          { info: "Looked at, not received", actions: [iconButton("refresh", "Refresh", () => void load())], toolbar: [h("span"), list.tools] },
           list.el,
         ),
       ),
@@ -307,6 +328,7 @@ function newQueue(): void {
 
 export const sqsBrowser: Browser = {
   noun: "queue",
+  actions: queueActions,
   open: (item) => (location.hash = `#/s/sqs/${encodeURIComponent(item.cells[0])}`),
   page: queuePage,
   create: newQueue,

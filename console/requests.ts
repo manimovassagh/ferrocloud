@@ -3,8 +3,9 @@
 
 import { serviceTile } from "./catalog";
 import { h, readable, sender, time } from "./dom";
-import { container, crumbs, empty, filterBox, heading, openDrawer, table } from "./frame";
+import { container, crumbs, empty, filterBox, heading, openDrawer } from "./frame";
 import { get, matches, services, state } from "./state";
+import { table } from "./table";
 import type { Detail, Page, RequestEvent } from "./types";
 
 /** A request's status, green under 400 and red from there. */
@@ -22,15 +23,21 @@ function serviceTitle(name: string): string {
 }
 
 export const requestsPage: Page = (main) => {
-  const shown = table(
-    ["Time", "Service", "Operation", "Resource", "Status", "Sent by", "Took"],
-    () =>
+  const shown = table({
+    id: "requests",
+    columns: ["Time", "Service", "Operation", "Resource", "Status", "Sent by", "Took"].map((title) => ({
+      title,
+      mono: title === "Time" || title === "Took",
+    })),
+    sort: { column: 0, down: true },
+    rows: () =>
       state.requests
         .filter((r) => matches([r.service, r.operation, r.resource, r.status, r.error]))
         .slice()
         .reverse()
         .map((r) => ({
           key: r.id,
+          values: [r.time, r.service, operation(r), r.resource, r.status, sender(r.user_agent), r.duration_ms],
           cells: [
             time(r.time),
             h("span", { class: "svc" }, r.service ? serviceTile(r.service, 22) : null, r.service ? serviceTitle(r.service) : "—"),
@@ -40,17 +47,20 @@ export const requestsPage: Page = (main) => {
             sender(r.user_agent),
             `${r.duration_ms} ms`,
           ],
-          mono: [0, 6],
           open: () => void openRequest(r),
         })),
-    () =>
+    empty: () =>
       state.filter
         ? empty("Nothing matches the filter")
         : empty("No requests yet", "Point a tool at this emulator and its requests appear here as they're answered:", `AWS_ENDPOINT_URL=${location.origin} aws s3 ls`),
-  );
+  });
   const box = container(
     "Requests",
-    { count: state.requests.length, info: "Live", actions: [filterBox(() => shown.update(), "Filter by service, operation, resource, status")] },
+    {
+      count: state.requests.length,
+      info: "Live",
+      toolbar: [filterBox(() => shown.update(), "Filter by service, operation, resource, status"), shown.tools],
+    },
     shown.el,
   );
   main.replaceChildren(

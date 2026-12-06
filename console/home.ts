@@ -4,6 +4,7 @@
 import { catalogue, category, icon, look, ordered, serviceTile, tileOf } from "./catalog";
 import { type Child, copy, duration, h, sender, time } from "./dom";
 import { confirmDanger } from "./dialog";
+import { dropdown } from "./menu";
 import { BROWSERS, button, container, heading, iconButton, notice } from "./frame";
 import { statusPill, operation } from "./requests";
 import { API, services, state } from "./state";
@@ -311,19 +312,11 @@ function allServices(all: ServiceInventory[]): HTMLElement {
 function createMenu(): Child {
   const makers = Object.entries(BROWSERS).filter(([, b]) => b.create);
   if (!makers.length) return null;
-  const menu = h(
-    "div",
-    { class: "dropdown", hidden: true },
-    makers.map(([name, b]) =>
-      h("button", { onclick: () => b.create?.() }, serviceTile(name, 22), `Create ${b.noun ?? "one"}`),
-    ),
+  return dropdown(
+    [icon("plus", 16), "Create"],
+    () => makers.map(([name, b]) => ({ label: [serviceTile(name, 22), ` Create ${b.noun ?? "one"}`], run: () => b.create?.() })),
+    "primary",
   );
-  const toggle = iconButton("plus", "Create", (e) => {
-    e.stopPropagation();
-    menu.hidden = !menu.hidden;
-  }, "primary");
-  addEventListener("click", () => (menu.hidden = true), { once: true });
-  return h("span", { class: "dropdown-holder" }, toggle, menu);
 }
 
 function reset(): void {

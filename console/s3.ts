@@ -7,10 +7,12 @@
 import { icon, serviceTile } from "./catalog";
 import { $, bytes, h, plural } from "./dom";
 import { confirmDanger, dialog } from "./dialog";
-import { button, closeDrawer, container, crumbs, empty, filterBox, heading, iconButton, notice, openDrawer, table } from "./frame";
+import { button, closeDrawer, container, crumbs, empty, filterBox, heading, iconButton, notice, openDrawer } from "./frame";
 import { field, textInput } from "./form";
+import { dropdown } from "./menu";
 import { matches, service } from "./state";
-import type { Browser, Update } from "./types";
+import { table } from "./table";
+import type { Browser, Item, Update } from "./types";
 
 /** The most keys S3 lists at once. */
 const PAGE = 1000;
@@ -65,6 +67,31 @@ async function listFolder(bucket: string, prefix: string, token: string | null) 
     ),
     next: text(doc, "IsTruncated") === "true" ? text(doc, "NextContinuationToken") : null,
   };
+}
+
+/** Every key in a bucket under `prefix`, however many pages that takes. */
+async function allKeys(bucket: string, prefix = ""): Promise<string[]> {
+  const keys: string[] = [];
+  let token: string | null = null;
+  do {
+    const query = new URLSearchParams({ "list-type": "2", prefix, "max-keys": String(PAGE) });
+    if (token) query.set("continuation-token", token);
+    const response = await s3("GET", `/${encodeURIComponent(bucket)}?${query}`);
+    const doc = new DOMParser().parseFromString(await response.text(), "application/xml");
+    keys.push(...[...doc.getElementsByTagName("Contents")].map((el) => el.getElementsByTagName("Key")[0]?.textContent ?? ""));
+    token = doc.getElementsByTagName("IsTruncated")[0]?.textContent === "true" ? (doc.getElementsByTagName("NextContinuationToken")[0]?.textContent ?? null) : null;
+  } while (token);
+  return keys;
+}
+
+const xmlText = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** Deletes `keys` from a bucket, a thousand to a request (DeleteObjects). */
+async function deleteKeys(bucket: string, keys: string[]): Promise<void> {
+  for (let i = 0; i < keys.length; i += PAGE) {
+    const objects = keys.slice(i, i + PAGE).map((key) => `<Object><Key>${xmlText(key)}</Key></Object>`).join("");
+    await s3("POST", `/${encodeURIComponent(bucket)}?delete`, `<Delete><Quiet>true</Quiet>${objects}</Delete>`, { "content-type": "application/xml" });
+  }
 }
 
 /** Shows an object on the right: what it is, Download and Delete. */
@@ -152,13 +179,19 @@ function bucketPage(main: HTMLElement, path: string): Update {
   let problem = "";
   const status = h("span");
 
-  const shown = table(
-    ["Name", "Size", "Last modified"],
-    () => [
+  const shown = table({
+    id: "s3-objects",
+    columns: [{ title: "Name" }, { title: "Size" }, { title: "Last modified", mono: true }],
+    select: "many",
+    sort: { column: 0 },
+    rows: () => [
       ...folders
         .filter((f) => matches([f]))
         .map((f) => ({
           key: f,
+          fixed: true,
+          // Folders sort ahead of objects either way.
+          values: [` ${f}`, -1, ""],
           cells: [h("span", { class: "name-cell folder" }, icon("folder", 17), f.slice(prefix.length)), "—", ""],
           open: () => (location.hash = folderHref(bucket, f)),
         })),
@@ -166,16 +199,55 @@ function bucketPage(main: HTMLElement, path: string): Update {
         .filter((o) => matches([o.key]))
         .map((o) => ({
           key: o.key,
+          values: [o.key, o.size, o.modified],
           cells: [h("span", { class: "name-cell" }, icon("file", 17), o.key.slice(prefix.length)), bytes(o.size), o.modified],
-          mono: [2],
           open: () => void openObject(bucket, o, () => void load(false)),
         })),
     ],
-    () =>
+    empty: () =>
       problem
         ? empty(problem)
         : empty("This folder is empty", "Drop files here, click Upload, or copy one in:", `aws s3 cp ./file.txt s3://${bucket}/${prefix}`),
-  );
+  });
+  const objectActions = dropdown("Actions", () => {
+    const keys = shown.chosen().map(String);
+    const one = keys.length === 1 ? objects.find((o) => o.key === keys[0]) : undefined;
+    return [
+      {
+        label: "Download",
+        disabled: !one,
+        run: () => {
+          if (!one) return;
+          const link = h("a", { href: objectUrl(bucket, one.key), download: one.key.split("/").pop() ?? one.key });
+          link.click();
+        },
+      },
+      {
+        label: "Copy URL",
+        disabled: !one,
+        run: () => one && void navigator.clipboard?.writeText(location.origin + objectUrl(bucket, one.key)),
+      },
+      {
+        label: keys.length > 1 ? `Delete ${keys.length} objects` : "Delete",
+        danger: true,
+        divider: true,
+        disabled: !keys.length,
+        run: () =>
+          confirmDanger({
+            title: keys.length > 1 ? `Delete ${keys.length} objects?` : `Delete ${keys[0]}?`,
+            warning: `${plural(keys.length, "object")} in ${bucket} ${keys.length > 1 ? "are" : "is"} deleted. This can't be undone.`,
+            typeName: keys.length > 1 ? "delete" : undefined,
+            action: "Delete",
+            run: async () => {
+              await deleteKeys(bucket, keys);
+              notice(`Deleted ${plural(keys.length, "object")}`);
+              shown.clearChoice();
+              void load(false);
+            },
+          }),
+      },
+    ];
+  });
   const more = button("Show more", () => void load(true));
   more.hidden = true;
 
@@ -237,7 +309,8 @@ function bucketPage(main: HTMLElement, path: string): Update {
       "Objects",
       {
         info: "Drop files anywhere to upload",
-        actions: [filterBox(() => shown.update(), "Find objects by prefix"), iconButton("upload", "Upload", () => picker.click(), "primary"), picker],
+        actions: [objectActions, iconButton("upload", "Upload", () => picker.click(), "primary"), picker],
+        toolbar: [filterBox(() => shown.update(), "Find objects by name"), shown.tools],
       },
       shown.el,
       more,
@@ -292,8 +365,54 @@ function newBucket(): void {
   });
 }
 
+/** What the Actions menu offers for the bucket chosen in the list. */
+function bucketActions(chosen: Item[], done: () => void) {
+  const bucket = chosen[0]?.cells[0] ?? "";
+  const objects = Number(chosen[0]?.detail.objects ?? 0);
+  return [
+    { label: "Open", run: () => (location.hash = `#/s/s3/${encodeURIComponent(bucket)}/`) },
+    { label: "Copy ARN", run: () => void navigator.clipboard?.writeText(`arn:aws:s3:::${bucket}`) },
+    {
+      label: "Empty",
+      divider: true,
+      disabled: objects === 0,
+      run: () =>
+        confirmDanger({
+          title: `Empty bucket "${bucket}"?`,
+          warning: `Every object in it is deleted: ${plural(objects, "object")}. The bucket stays. This can't be undone.`,
+          typeName: "permanently delete",
+          action: "Empty",
+          run: async () => {
+            await deleteKeys(bucket, await allKeys(bucket));
+            notice(`Emptied ${bucket}`);
+            done();
+          },
+        }),
+    },
+    {
+      label: "Delete",
+      danger: true,
+      run: () =>
+        confirmDanger({
+          title: `Delete bucket "${bucket}"?`,
+          warning: objects
+            ? `It still holds ${plural(objects, "object")}: empty it first, as S3 only deletes an empty bucket.`
+            : "The bucket is deleted. This can't be undone.",
+          typeName: bucket,
+          action: "Delete bucket",
+          run: async () => {
+            await s3("DELETE", `/${encodeURIComponent(bucket)}`);
+            notice(`Deleted bucket ${bucket}`);
+            done();
+          },
+        }),
+    },
+  ];
+}
+
 export const s3Browser: Browser = {
   noun: "bucket",
+  actions: bucketActions,
   open: (item) => (location.hash = `#/s/s3/${encodeURIComponent(item.cells[0])}/`),
   page: bucketPage,
   create: newBucket,
