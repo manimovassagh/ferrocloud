@@ -276,6 +276,43 @@ for q in "$jobs" "$work_q" "$fifo"; do sqs delete-queue --queue-url "$q"; done
 sqs delete-queue --queue-url "$(sqs get-queue-url --queue-name cli-dlq --query QueueUrl --output text)"
 gives '"QueueUrls": \[\]\|^$' sqs list-queues --output json
 
+# Secrets Manager: values with versions and stages, deleting with a
+# recovery window, and restoring.
+sm() { aws secretsmanager "$@"; }
+gives 'cli/db' sm create-secret --name cli/db --secret-string '{"user":"app","password":"one"}' \
+    --tags Key=team,Value=web
+fails_with ResourceExistsException sm create-secret --name cli/db --secret-string x
+gives '"SecretString": "{\\"user\\":\\"app\\",\\"password\\":\\"one\\"}"' sm get-secret-value --secret-id cli/db
+sm put-secret-value --secret-id cli/db --secret-string two > /dev/null
+gives '"SecretString": "two"' sm get-secret-value --secret-id cli/db
+gives '"SecretString": "{' sm get-secret-value --secret-id cli/db --version-stage AWSPREVIOUS
+gives 'cli/db' sm list-secrets --filters Key=tag-key,Values=team
+gives '"RandomPassword"' sm get-random-password --password-length 24
+gives 'DeletionDate' sm delete-secret --secret-id cli/db --recovery-window-in-days 7
+fails_with 'InvalidRequestException.*marked for deletion' sm get-secret-value --secret-id cli/db
+sm restore-secret --secret-id cli/db > /dev/null
+gives '"SecretString": "two"' sm get-secret-value --secret-id cli/db
+sm delete-secret --secret-id cli/db --force-delete-without-recovery > /dev/null
+fails_with ResourceNotFoundException sm get-secret-value --secret-id cli/db
+
+# Parameter Store: paths, versions, labels, and SecureString read with
+# and without decryption.
+ssm() { aws ssm "$@"; }
+gives '"Version": 1' ssm put-parameter --name /cli/db/url --value postgres://db --type String
+ssm put-parameter --name /cli/db/password --value hunter2 --type SecureString > /dev/null
+ssm put-parameter --name /cli/name --value one > /dev/null
+fails_with ParameterAlreadyExists ssm put-parameter --name /cli/name --value two
+gives '"Version": 2' ssm put-parameter --name /cli/name --value two --overwrite
+gives '"Value": "hunter2"' ssm get-parameter --name /cli/db/password --with-decryption
+gives '/cli/db/password' ssm get-parameters-by-path --path /cli --recursive
+gives '"Value": "one"' ssm get-parameter --name /cli/name:1
+ssm label-parameter-version --name /cli/name --parameter-version 1 --labels stable > /dev/null
+gives '"Value": "one"' ssm get-parameter --name /cli/name:stable
+gives '"Version": 2' ssm get-parameter-history --name /cli/name
+gives '/cli/db/url' ssm describe-parameters --parameter-filters Key=Name,Option=BeginsWith,Values=/cli/db
+ssm delete-parameters --names /cli/db/url /cli/db/password /cli/name > /dev/null
+fails_with ParameterNotFound ssm get-parameter --name /cli/name
+
 # Services that aren't here yet: each protocol's "not supported" error
 # reaches the CLI in a form it understands, naming the service.
 fails_with "UnknownOperationException.*the service 'dynamodb'" aws dynamodb list-tables

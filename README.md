@@ -28,6 +28,8 @@ export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_REGION=us-east-1
 
 aws s3 mb s3://photos
 aws sqs create-queue --queue-name jobs
+aws secretsmanager create-secret --name app/db --secret-string '{"password":"pw"}'
+aws ssm put-parameter --name /app/url --value https://example.com --type String
 ```
 
 Any credentials are accepted. On Windows, download the `.zip` from the
@@ -66,9 +68,12 @@ Options: `--port` (default 4566), `--host`, `--data <dir>`, `--ephemeral`
 | SQS | Standard and FIFO queues (message groups, deduplication by ID or by content), long polling, batches of up to ten, visibility timeouts and delays, dead-letter queues, message attributes with the MD5s the SDKs check, tags; in both the JSON and the query protocol |
 | IAM | Roles, users, managed policies with versions, inline and attached policies, instance profiles, access keys, tags |
 | STS | `GetCallerIdentity`, `GetSessionToken`, `AssumeRole`, `AssumeRoleWithWebIdentity` |
+| Secrets Manager | Secrets with string or binary values, versions with `AWSCURRENT`, `AWSPREVIOUS` and your own stages, by name or ARN; delete with a recovery window or at once, and restore; filters, tags, batch get, random passwords. Resource policies and KMS keys are kept |
+| SSM Parameter Store | `String`, `StringList` and `SecureString` parameters; versions, history, labels and selectors (`name:3`, `name:label`); paths, recursive and paged; filters, tags. A `SecureString` read without `--with-decryption` comes back unreadable, as on AWS |
 
 IAM keeps what you create and gives it back; it doesn't enforce it. Every
-request is allowed, whatever the policies say.
+request is allowed, whatever the policies say. Encryption settings (KMS
+keys) are kept the same way: values are stored as given.
 
 ## The web console
 
@@ -95,11 +100,10 @@ Under `/_ferrocloud/`, for the console and for scripts:
 
 ## What's next
 
-About 25 services in phases: DynamoDB, Secrets Manager, Parameter Store
-and KMS; SNS, EventBridge, CloudWatch, CloudTrail and SES; Lambda, API
-Gateway, ECR, ECS and load balancers that really run your code and
-forward your requests; then RDS, ElastiCache, Route 53, ACM, Step
-Functions, Kinesis and Cognito. See [DESIGN.md](DESIGN.md) for the
+About 25 services in phases: DynamoDB and KMS; SNS, EventBridge,
+CloudWatch, CloudTrail and SES; Lambda, API Gateway, ECR, ECS and load
+balancers that really run your code and forward your requests; then
+RDS, ElastiCache, Route 53, ACM, Step Functions, Kinesis and Cognito. See [DESIGN.md](DESIGN.md) for the
 design and the roadmap, and the issues for the plan.
 
 ## Building it
