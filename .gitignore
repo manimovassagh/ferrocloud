@@ -1,2 +1,4 @@
 /target
 /console/node_modules
+/dist
+/stage

@@ -1,12 +1,36 @@
 ---
 name: console
-description: How ferrocloud's web console is built and designed - TypeScript without a framework, the committed esbuild bundle, the Cloudscape-like look and where the licensing line is, the building blocks (dialog, form, table, menu), mockups first, and checking it in a browser. Use for any change under console/.
+description: How ferrocloud's web console is built and designed - TypeScript today, moving to React with Cloudscape's components, the committed esbuild bundle, the Cloudscape-like look and where the licensing line is, the building blocks (dialog, form, table, menu), mockups first, and checking it in a browser. Use for any change under console/.
 ---
 
 # The web console
 
 Served by ferrocloud at `/_ferrocloud/console/`. DESIGN.md's "The web
 console" has the what and why; this is the how.
+
+## Moving to React
+
+Decided: the console moves to React and TypeScript with Cloudscape's own
+components (`@cloudscape-design/components`, `@cloudscape-design/global-styles`,
+Apache-2.0). Until that's done, the files below are the console. When
+doing the move:
+
+- Use Cloudscape's components rather than hand-built ones: `AppLayout`,
+  `TopNavigation`, `SideNavigation`, `BreadcrumbGroup`, `Table` (with
+  `useCollection` for sorting, paging and filtering, and
+  `CollectionPreferences` for the ⚙ columns), `ButtonDropdown` for
+  Actions and Create, `Modal`, `Form`/`FormField`, `Tiles`, `Tabs`,
+  `Flashbar`.
+- Keep the routes (`#/s/s3/...`, `#/requests`), the admin API calls,
+  and the rule that actions go through the real AWS APIs.
+- Override Cloudscape's font with the system font stack, and check the
+  built CSS has no Amazon Ember. Our own logo and icons, never AWS's.
+- Bundle with esbuild into committed files (`console.js`, `console.css`),
+  minified, built into the program as now. Keep the bundle size in the
+  PR description.
+- Rebuild step 2's tables and menus (branch `console-step2`) with
+  `Table` and `ButtonDropdown` rather than porting `table.ts`/`menu.ts`.
+- Update `console/NOTICE` for the Cloudscape packages, and this skill.
 
 ## Files
 

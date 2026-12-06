@@ -5,24 +5,93 @@ container image of it) that the AWS CLI, the SDKs and Terraform talk to
 unchanged, so you can build and test against AWS on your own computer,
 without an account.
 
-> **Moving in.** ferrocloud grew inside
-> [Ferrodock](https://github.com/manimovassagh/Ferrodock) and is moving
-> here to be its own app. The code arrives with its history in the first
-> step of the plan; until then it lives in Ferrodock's `crates/cloud`.
+## Get started
+
+Install it on macOS or Linux:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/manimovassagh/ferrocloud/main/install.sh | sh
+```
+
+Then start it:
+
+```bash
+ferrocloud start
+```
+
+It listens on `http://localhost:4566`, opens its web console in your
+browser, and keeps what you create between runs. Point your tools at it:
+
+```bash
+export AWS_ENDPOINT_URL=http://localhost:4566
+export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_REGION=us-east-1
+
+aws s3 mb s3://photos
+aws sqs create-queue --queue-name jobs
+```
+
+Any credentials are accepted. On Windows, download the `.zip` from the
+[releases](https://github.com/manimovassagh/ferrocloud/releases) and run
+`ferrocloud.exe start`.
+
+### As a container
+
+The same program, in an image of nothing else:
+
+```bash
+docker run -p 4566:4566 ghcr.io/manimovassagh/ferrocloud
+```
+
+Mount a volume at `/var/lib/ferrocloud` to keep data between containers.
+In compose or CI, wait for its health check before using it.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `ferrocloud start` | Runs it on this computer: listens on `127.0.0.1`, keeps data in the system's app data folder, opens the console. Ctrl-C stops it |
+| `ferrocloud status` | Says whether it's running, and where |
+| `ferrocloud open` | Opens the running one's console in the browser |
+| `ferrocloud reset` | Deletes everything the running one holds |
+| `ferrocloud` | Runs it the container way: listens on `0.0.0.0`, data in memory unless `--data` |
+
+Options: `--port` (default 4566), `--host`, `--data <dir>`, `--ephemeral`
+(memory only), `--no-open`. `ferrocloud --help` lists them all.
 
 ## What works today
 
 | Service | What works |
 | --- | --- |
-| S3 | Buckets, objects of any size, uploads in parts, copying, versions, tags, presigned URLs; buckets by path or by host |
-| SQS | Standard and FIFO queues, long polling, batches, visibility timeouts and delays, dead-letter queues; JSON and query protocols |
-| IAM | Roles, users, managed and inline policies, instance profiles, access keys, tags (kept, not enforced) |
+| S3 | Buckets, objects of any size (streamed to disk), uploads in parts, copying, versions, tags, metadata, presigned URLs; buckets by path (`localhost:4566/photos`) or by host (`photos.localhost:4566`). Bucket settings (CORS, policy, lifecycle, website…) are kept and given back |
+| SQS | Standard and FIFO queues (message groups, deduplication by ID or by content), long polling, batches of up to ten, visibility timeouts and delays, dead-letter queues, message attributes with the MD5s the SDKs check, tags; in both the JSON and the query protocol |
+| IAM | Roles, users, managed policies with versions, inline and attached policies, instance profiles, access keys, tags |
 | STS | `GetCallerIdentity`, `GetSessionToken`, `AssumeRole`, `AssumeRoleWithWebIdentity` |
 
-A web console in the browser shows what each service holds and every
-request it answered.
+IAM keeps what you create and gives it back; it doesn't enforce it. Every
+request is allowed, whatever the policies say.
+
+## The web console
+
+At `http://localhost:4566/_ferrocloud/console/`: what each service holds,
+and every request it answered with its headers and bodies, live.
 
 ![Console Home](docs/console-home.png)
+
+## Its own API
+
+Under `/_ferrocloud/`, for the console and for scripts:
+
+| Path | What it gives |
+| --- | --- |
+| `GET health` | Whether it's up, its version and its services |
+| `GET services` | Each service and the operations it supports |
+| `GET inventory` | What each service holds, for the console |
+| `GET browse/<service>/<path>` | More than the inventory, without changing anything: `browse/sqs/<queue>/messages` |
+| `GET console/` | The web console |
+| `GET requests?after=N` | The requests answered after number N |
+| `GET requests/N` | One request's headers and bodies, secrets masked |
+| `GET events` | The same requests as they happen (server-sent events) |
+| `POST reset` | Deletes everything created, and the request log |
 
 ## What's next
 
@@ -33,8 +102,30 @@ forward your requests; then RDS, ElastiCache, Route 53, ACM, Step
 Functions, Kinesis and Cognito. See [DESIGN.md](DESIGN.md) for the
 design and the roadmap, and the issues for the plan.
 
+## Building it
+
+```bash
+cargo build --release      # target/release/ferrocloud
+cargo test
+```
+
+The console is TypeScript in [`console/`](console), bundled into
+`console/console.js`. The bundle is committed, so building ferrocloud
+needs no Node. After changing the console:
+
+```bash
+cd console
+npm ci
+npm run check   # types
+npm run build   # console.js
+```
+
+ferrocloud grew inside [Ferrodock](https://github.com/manimovassagh/Ferrodock),
+the native container manager, written in Rust, and moved here with its
+history.
+
 ## Licence
 
 MIT. The console follows the patterns of Cloudscape (Apache-2.0); see
-`console/NOTICE` once the code is here. ferrocloud is an emulator of
-AWS's APIs and is not affiliated with Amazon Web Services.
+[`console/NOTICE`](console/NOTICE). ferrocloud is an emulator of AWS's
+APIs and is not affiliated with Amazon Web Services.

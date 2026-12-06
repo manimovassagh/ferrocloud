@@ -33,15 +33,40 @@ against AWS without an account:
 - **Runs anywhere a container runs**: on its own, in docker compose, in
   any CI's services, and in Ferrodock like any other container.
 
+### From a terminal
+
+Installed with `install.sh` (macOS, Linux) or the release's `.zip`
+(Windows), it's driven from the terminal, and the console is a page in
+the browser: there's no desktop app.
+
 ```bash
-ferrocloud --port 4566 --data ./cloud-data
-aws --endpoint-url http://localhost:4566 s3 mb s3://photos
+ferrocloud start     # listens on 127.0.0.1:4566, opens the console
+ferrocloud status    # running? where?
+ferrocloud open      # the console in the browser
+ferrocloud reset     # delete everything it holds
 ```
+
+- `start` keeps data in the system's app data folder (macOS
+  `~/Library/Application Support/ferrocloud`, Linux
+  `$XDG_DATA_HOME/ferrocloud` or `~/.local/share/ferrocloud`, Windows
+  `%APPDATA%\ferrocloud`), prints the endpoint and the variables to
+  export, and stops on Ctrl-C. If one is already running on the port it
+  only opens the console.
+- The browser isn't opened with `--no-open`, with
+  `FERROCLOUD_NO_BROWSER`, or on a Linux without a desktop.
+- `status`, `open` and `reset` talk to the running one over HTTP, through
+  the admin API.
+
+### In a container
+
+The bare `ferrocloud` is what the image runs: it listens on `0.0.0.0`
+and keeps data in memory unless `--data` is given (the image sets
+`FERROCLOUD_DATA=/var/lib/ferrocloud`, a volume).
 
 Options: `--port` (`FERROCLOUD_PORT`), `--host`, `--data <DIR>`
 (`FERROCLOUD_DATA`), `--ephemeral` (memory only, even with `--data`),
-`--check` (asks the instance on that port whether it's up: the image's
-health check, with no other tool needed).
+`--no-open`, `--check` (asks the instance on that port whether it's up:
+the image's health check, with no other tool needed).
 
 ## Principles
 
@@ -178,6 +203,21 @@ has the details for working on it.
 
 ### How it's built
 
+**Decided: React with Cloudscape's own components.** Today the console
+is TypeScript with no framework (steps 1 and 2 below). It moves to React
+and TypeScript using Cloudscape's components (`@cloudscape-design/components`,
+Apache-2.0): the tables, forms, side navigation, Actions menus and
+dialogs of the console people know, without building each by hand, and
+with their accessibility and keyboard handling. Why not WebAssembly
+(Rust in the browser): a console is DOM work, which WASM does through
+JavaScript anyway, with a bigger download and a slower build; the
+emulator's speed is in the Rust server, which the CLI and SDKs talk to
+directly. Still bundled by esbuild into committed files built into the
+program, so building and running ferrocloud needs no Node. Cloudscape's
+typeface is replaced by the system font stack (never Amazon Ember).
+
+Until that move:
+
 - TypeScript in `console/`, a file per job, no framework.
 - esbuild bundles it into `console/console.js`, which is committed, so
   building the emulator needs no Node. CI checks the types and that the
@@ -223,7 +263,7 @@ Where the line is (agreed, and kept in `console/NOTICE`):
   error, text, number with unit, radio tiles, folding sections);
   anything that can't be undone asks for a typed word (the resource's
   name, `purge`, `empty`).
-- **Step 2** (0.8.0, ready on a branch): tables with sorting by any
+- **Step 2** (designed, on the `console-step2` branch; to be built in React): tables with sorting by any
   column, 50 rows a page, a ⚙ menu for the columns shown (remembered in
   `localStorage`), row selection (radio or checkboxes, "choose all");
   **Actions** menus: a bucket (open, copy ARN, empty, delete), chosen
@@ -252,12 +292,18 @@ The `release` skill has the details.
 
 - `VERSION` holds the version to release next. A change users should
   get bumps it in the same PR.
-- On main, CI builds `ferrocloud` for `x86_64-unknown-linux-musl` and
-  `aarch64-unknown-linux-musl`, builds the image from `Dockerfile`, runs
-  the AWS CLI checks against it, and publishes a GitHub release
-  `v<version>` with `ferrocloud-<arch>.tar.gz` and a `.sha256` for each
-  (never changed once out), and the image on GHCR
-  (`ghcr.io/manimovassagh/ferrocloud`).
+- Every change builds the program for macOS (arm64, x86_64), Linux
+  (static musl, x86_64 and arm64) and Windows (x86_64), builds the image
+  from `Dockerfile`, and runs the AWS CLI checks against both the image
+  and the program started with `ferrocloud start`.
+- On main, a `VERSION` not released yet is published: a GitHub release
+  `v<version>` with `ferrocloud-<version>-<target>.tar.gz` (`.zip` on
+  Windows) and `ferrocloud-image-<arch>.tar.gz` (for `docker load`),
+  each with a `.sha256`, never changed once out; and the image on GHCR,
+  `ghcr.io/manimovassagh/ferrocloud:<version>` and `latest`, for amd64
+  and arm64.
+- `install.sh` downloads the latest release's program for the computer
+  it runs on, checks its SHA-256 and puts it in `~/.local/bin`.
 - Until the move, releases were `cloud-v<version>` in Ferrodock, and
   Ferrodock pinned each one by checksum. Those releases stay for the
   Ferrodock versions that use them. After the move Ferrodock has no
@@ -291,10 +337,15 @@ Each line is an issue here; the roadmap issue links them all.
 
 ### Phase 0: standalone
 
-- **Move out of Ferrodock**: this repository standalone (code with its
-  history, CI, releases on GitHub and GHCR); then Ferrodock without the
-  emulator (manimovassagh/Ferrodock#421).
-- **Console step 2**: the tables and Actions menus, ready on a branch.
+- **Move out of Ferrodock**: done. This repository standalone (code
+  with its history, CI, releases on GitHub and GHCR, `ferrocloud start`
+  and the install script); Ferrodock without the emulator since its
+  1.46.4 (manimovassagh/Ferrodock#421, #428).
+- **Console in React**: the console moves to React with Cloudscape's
+  components (see "How it's built"), keeping what steps 1 and 2 agreed:
+  step 2's tables and Actions menus (on the `console-step2` branch, in
+  plain TypeScript) are built with Cloudscape's table and button
+  dropdown instead of being merged as they are.
 - **Console steps 3 to 5**: create pages (`#/s/s3/create`,
   `#/s/sqs/create`: Standard/FIFO tiles, configuration with units,
   dead-letter queue, tags, then back to the list with a notice); a

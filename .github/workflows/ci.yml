@@ -1,0 +1,250 @@
+name: CI
+
+# Every change: Rust checks, the console, the program for each system, and
+# the image run the way it's used, as a container answering the real AWS
+# CLI. On main, a VERSION not released yet is then published: the
+# programs and image files on GitHub, and the image on GHCR.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Read-only unless a job says otherwise.
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_VERSION: "1.99.1" # rust-toolchain.toml
+
+jobs:
+  rust:
+    name: Format, lint, test and licences
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-deny
+      - run: cargo deny check advisories licenses
+      # A change users should get needs a new VERSION, or it's built here
+      # but never published.
+      - name: Is this version out already?
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "::warning title=VERSION not bumped::v$version is already released, so this change won't reach users. Bump VERSION if it should."
+          fi
+      - name: VERSION and Cargo.toml agree
+        run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          grep -qx "version = \"$version\"" Cargo.toml \
+            || { echo "::error file=Cargo.toml::Cargo.toml's version isn't VERSION's $version"; exit 1; }
+
+  # The web console is TypeScript, bundled into console.js, which is
+  # committed so building ferrocloud needs no Node. This checks the types,
+  # and that the committed bundle is the one its sources make.
+  console:
+    name: Console
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: console
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: console/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+      - name: The committed console.js matches its sources
+        run: |
+          if ! git diff --exit-code -- console.js; then
+            echo "::error file=console/console.js::console.js is out of date: run 'npm run build' in console/ and commit it."
+            exit 1
+          fi
+
+  # The program people install, for each system, packed as it's released.
+  programs:
+    name: Program (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, runner: macos-15 }
+          - { target: x86_64-apple-darwin, runner: macos-15 }
+          - { target: x86_64-pc-windows-msvc, runner: windows-2025 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.target }}
+      - run: cargo build --locked --release --target ${{ matrix.target }}
+      - name: Pack it
+        shell: bash
+        run: .github/scripts/pack.sh ${{ matrix.target }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: program-${{ matrix.target }}
+          path: dist/*
+
+  # Linux: the static program, packed for people, and the image made of
+  # it, run and asked things with the real AWS CLI.
+  image:
+    name: Linux and image (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04, target: x86_64-unknown-linux-musl }
+          - { arch: arm64, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.target }}
+      # SQLite is compiled in, so the C compiler has to target musl too.
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
+      - run: cargo build --locked --release --target ${{ matrix.target }}
+      - name: Pack it
+        run: .github/scripts/pack.sh ${{ matrix.target }}
+      - name: Build the image
+        run: |
+          mkdir image
+          cp target/${{ matrix.target }}/release/ferrocloud image/ferrocloud-${{ matrix.arch }}
+          cp Dockerfile image/
+          version=$(tr -d '[:space:]' < VERSION)
+          docker build -t "ferrocloud:$version" -t ferrocloud:ci image
+          # For `docker load`, gzipped, which Docker loads as it is.
+          docker save "ferrocloud:$version" | gzip -9 > dist/ferrocloud-image-${{ matrix.arch }}.tar.gz
+          (cd dist && sha256sum ferrocloud-image-${{ matrix.arch }}.tar.gz > ferrocloud-image-${{ matrix.arch }}.tar.gz.sha256)
+          ls -la dist
+      - name: Run it and ask it things
+        env:
+          AWS_ACCESS_KEY_ID: test
+          AWS_SECRET_ACCESS_KEY: test
+          AWS_DEFAULT_REGION: us-east-1
+          AWS_ENDPOINT_URL: http://localhost:4566
+        run: |
+          docker run -d --name ferrocloud -p 4566:4566 ferrocloud:ci
+          # Its own health check says when it's up.
+          for _ in $(seq 30); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' ferrocloud)" = healthy ] && break
+            sleep 1
+          done
+          curl -fsS http://localhost:4566/_ferrocloud/health
+          tests/aws-cli.sh
+          # A stop is honoured at once, not after Docker's ten seconds.
+          start=$(date +%s)
+          docker stop ferrocloud
+          [ $(( $(date +%s) - start )) -lt 5 ]
+      - if: failure()
+        run: docker logs ferrocloud
+      - name: The program on its own, as people run it
+        run: |
+          bin=target/${{ matrix.target }}/release/ferrocloud
+          FERROCLOUD_NO_BROWSER=1 XDG_DATA_HOME="$RUNNER_TEMP" $bin start --port 4577 &
+          pid=$!
+          for _ in $(seq 30); do $bin status --port 4577 && break; sleep 1; done
+          AWS_ENDPOINT_URL=http://localhost:4577 tests/aws-cli.sh
+          $bin reset --port 4577
+          kill "$pid"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: program-${{ matrix.target }}
+          path: dist/*
+
+  publish:
+    name: Publish (main only, once per VERSION)
+    if: github.event_name == 'push'
+    needs: [rust, console, programs, image]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Is it out already?
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" >/dev/null 2>&1; then
+            # Released files never change: a change reaches people with
+            # the next VERSION.
+            echo "v$version is already out."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: The image on GHCR
+        if: steps.version.outputs.new == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir image
+          cp Dockerfile image/
+          for arch in amd64 arm64; do
+            target=$([ $arch = amd64 ] && echo x86_64 || echo aarch64)-unknown-linux-musl
+            tar -xzf "dist/ferrocloud-$VERSION-$target.tar.gz" -C image \
+              --strip-components=1 "ferrocloud-$VERSION-$target/ferrocloud"
+            mv image/ferrocloud "image/ferrocloud-$arch"
+          done
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker buildx create --use
+          image=ghcr.io/${{ github.repository_owner }}/ferrocloud
+          docker buildx build --platform linux/amd64,linux/arm64 \
+            --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --label "org.opencontainers.image.licenses=MIT" \
+            -t "$image:$VERSION" -t "$image:latest" --push image
+      - name: The release on GitHub
+        if: steps.version.outputs.new == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" \
+            --title "ferrocloud $VERSION" \
+            --notes "ferrocloud $VERSION, a local emulator of AWS's APIs.
+
+          Install it with \`curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/install.sh | sh\`, then run \`ferrocloud start\`. Or run the image: \`docker run -p 4566:4566 ghcr.io/${{ github.repository_owner }}/ferrocloud:$VERSION\`.
+
+          The programs for macOS, Linux and Windows are below, each with its SHA-256, and the image for \`docker load\`." \
+            dist/*
