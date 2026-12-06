@@ -136,6 +136,7 @@ impl Registry {
             .with(crate::secretsmanager::SecretsManager)
             .with(crate::ssm::Ssm)
             .with(crate::dynamodb::DynamoDb)
+            .with(crate::cloudwatch::CloudWatch)
     }
 
     pub fn with(mut self, service: impl Service + 'static) -> Self {

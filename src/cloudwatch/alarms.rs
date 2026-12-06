@@ -43,22 +43,31 @@ fn settings(ctx: &Ctx, input: &Input, name: &str) -> Result<Map<String, Value>, 
             "The value {operator} for parameter ComparisonOperator isn't one ferrocloud evaluates: anomaly detection bands aren't here yet."
         )));
     }
-    let periods = whole(input.value("EvaluationPeriods")).filter(|n| *n >= 1).ok_or_else(|| missing("EvaluationPeriods"))?;
+    let periods = whole(input.value("EvaluationPeriods"))
+        .filter(|n| *n >= 1)
+        .ok_or_else(|| missing("EvaluationPeriods"))?;
     let threshold = number(input.value("Threshold")).ok_or_else(|| missing("Threshold"))?;
     let to_alarm = whole(input.value("DatapointsToAlarm")).unwrap_or(periods);
     if !(1..=periods).contains(&to_alarm) {
-        return Err(invalid("DatapointsToAlarm must be between 1 and EvaluationPeriods."));
+        return Err(invalid(
+            "DatapointsToAlarm must be between 1 and EvaluationPeriods.",
+        ));
     }
     let treat = input.text("TreatMissingData").unwrap_or("missing");
     if !["missing", "ignore", "breaching", "notBreaching"].contains(&treat) {
-        return Err(invalid(format!("The value {treat} for parameter TreatMissingData is invalid.")));
+        return Err(invalid(format!(
+            "The value {treat} for parameter TreatMissingData is invalid."
+        )));
     }
     c.insert("AlarmName".into(), json!(name));
     c.insert("AlarmArn".into(), json!(arn(ctx, name)));
     if let Some(description) = input.text("AlarmDescription") {
         c.insert("AlarmDescription".into(), json!(description));
     }
-    c.insert("ActionsEnabled".into(), json!(flag(input.value("ActionsEnabled")).unwrap_or(true)));
+    c.insert(
+        "ActionsEnabled".into(),
+        json!(flag(input.value("ActionsEnabled")).unwrap_or(true)),
+    );
     for field in ["OKActions", "AlarmActions", "InsufficientDataActions"] {
         c.insert(field.into(), json!(texts(input.value(field))));
     }
@@ -82,14 +91,20 @@ fn settings(ctx: &Ctx, input: &Input, name: &str) -> Result<Map<String, Value>, 
             let period = whole(input.value("Period")).ok_or_else(|| missing("Period"))?;
             c.insert("MetricName".into(), json!(metric));
             c.insert("Namespace".into(), json!(namespace));
-            c.insert("Dimensions".into(), dimensions_json(&dimensions(input.value("Dimensions"))));
+            c.insert(
+                "Dimensions".into(),
+                dimensions_json(&dimensions(input.value("Dimensions"))),
+            );
             c.insert("Period".into(), json!(period));
             if let Some(unit) = input.text("Unit") {
                 c.insert("Unit".into(), json!(unit));
             }
         }
         (None, false) => {
-            c.insert("Metrics".into(), input.value("Metrics").cloned().unwrap_or(Value::Null));
+            c.insert(
+                "Metrics".into(),
+                input.value("Metrics").cloned().unwrap_or(Value::Null),
+            );
         }
         _ => {
             return Err(Fault::bad_request(
@@ -136,11 +151,20 @@ pub fn put(ctx: &Ctx, input: &Input) -> Result<Value, Fault> {
     alarm.config = config;
     alarm.config_updated = ctx.now;
     records::save_alarm(ctx.store, &alarm).map_err(internal)?;
-    history(ctx, name, "ConfigurationUpdate", &format!("Alarm \"{name}\" {}", if created { "created" } else { "updated" }), json!({
-        "version": "1.0",
-        "type": if created { "Create" } else { "Update" },
-        "updatedAlarm": alarm.config,
-    }));
+    history(
+        ctx,
+        name,
+        "ConfigurationUpdate",
+        &format!(
+            "Alarm \"{name}\" {}",
+            if created { "created" } else { "updated" }
+        ),
+        json!({
+            "version": "1.0",
+            "type": if created { "Create" } else { "Update" },
+            "updatedAlarm": alarm.config,
+        }),
+    );
     evaluate(ctx, alarm);
     Ok(json!({}))
 }
@@ -148,7 +172,13 @@ pub fn put(ctx: &Ctx, input: &Input) -> Result<Value, Fault> {
 fn history(ctx: &Ctx, name: &str, kind: &str, summary: &str, data: Value) {
     let _ = records::add_history(
         ctx.store,
-        &HistoryItem { name: name.to_owned(), time: ctx.now, kind: kind.to_owned(), summary: summary.to_owned(), data: data.to_string() },
+        &HistoryItem {
+            name: name.to_owned(),
+            time: ctx.now,
+            kind: kind.to_owned(),
+            summary: summary.to_owned(),
+            data: data.to_string(),
+        },
     );
 }
 
@@ -172,21 +202,37 @@ fn short_time(seconds: u64) -> String {
     let (date, rest) = iso.split_once('T').unwrap_or((&iso, ""));
     let parts: Vec<&str> = date.split('-').collect();
     match parts.as_slice() {
-        [y, m, d] => format!("{d}/{m}/{} {}", &y[y.len().saturating_sub(2)..], rest.trim_end_matches('Z')),
+        [y, m, d] => format!(
+            "{d}/{m}/{} {}",
+            &y[y.len().saturating_sub(2)..],
+            rest.trim_end_matches('Z')
+        ),
         _ => iso,
     }
 }
 
 /// The alarm's metric, a value per period over the window.
-fn values(ctx: &Ctx, config: &Map<String, Value>, start: u64, end: u64) -> Result<(u64, super::math::Series, String), Fault> {
+fn values(
+    ctx: &Ctx,
+    config: &Map<String, Value>,
+    start: u64,
+    end: u64,
+) -> Result<(u64, super::math::Series, String), Fault> {
     if let Some(metrics) = config.get("Metrics").and_then(Value::as_array) {
-        let queries: Vec<&Map<String, Value>> = metrics.iter().filter_map(Value::as_object).collect();
+        let queries: Vec<&Map<String, Value>> =
+            metrics.iter().filter_map(Value::as_object).collect();
         let period = queries
             .iter()
-            .find_map(|q| whole(q.get("Period")).or_else(|| q.get("MetricStat").and_then(|s| whole(s.get("Period")))))
+            .find_map(|q| {
+                whole(q.get("Period"))
+                    .or_else(|| q.get("MetricStat").and_then(|s| whole(s.get("Period"))))
+            })
             .unwrap_or(60) as u64;
         let results = run_queries(ctx, &queries, start - start % period, end)?;
-        let (_, label, series) = results.into_iter().next().ok_or_else(|| invalid("The alarm's Metrics return no data."))?;
+        let (_, label, series) = results
+            .into_iter()
+            .next()
+            .ok_or_else(|| invalid("The alarm's Metrics return no data."))?;
         return Ok((period, series, label));
     }
     let statistic = config
@@ -214,24 +260,41 @@ fn values(ctx: &Ctx, config: &Map<String, Value>, start: u64, end: u64) -> Resul
 fn judge(ctx: &Ctx, alarm: &Alarm) -> Result<Option<(String, String, Value)>, Fault> {
     let c = &alarm.config;
     let periods = whole(c.get("EvaluationPeriods")).unwrap_or(1).max(1) as u64;
-    let to_alarm = whole(c.get("DatapointsToAlarm")).unwrap_or(periods as i64).max(1) as u64;
+    let to_alarm = whole(c.get("DatapointsToAlarm"))
+        .unwrap_or(periods as i64)
+        .max(1) as u64;
     let threshold = number(c.get("Threshold")).unwrap_or(0.0);
-    let operator = c.get("ComparisonOperator").and_then(Value::as_str).unwrap_or("GreaterThanThreshold");
-    let words = OPERATORS.iter().find(|(o, _)| *o == operator).map_or("greater than", |(_, w)| *w);
-    let treat = c.get("TreatMissingData").and_then(Value::as_str).unwrap_or("missing");
+    let operator = c
+        .get("ComparisonOperator")
+        .and_then(Value::as_str)
+        .unwrap_or("GreaterThanThreshold");
+    let words = OPERATORS
+        .iter()
+        .find(|(o, _)| *o == operator)
+        .map_or("greater than", |(_, w)| *w);
+    let treat = c
+        .get("TreatMissingData")
+        .and_then(Value::as_str)
+        .unwrap_or("missing");
     let now = ctx.now / 1000;
     let period = whole(c.get("Period")).unwrap_or(60).max(1) as u64;
     let first = (now - now % period).saturating_sub((periods - 1) * period);
     let (period, series, statistic) = values(ctx, c, first, now + 1)?;
     let first = (now - now % period).saturating_sub((periods - 1) * period);
-    let window: Vec<(u64, Option<f64>)> = (0..periods).map(|k| first + k * period).map(|t| (t, series.get(&t).copied())).collect();
+    let window: Vec<(u64, Option<f64>)> = (0..periods)
+        .map(|k| first + k * period)
+        .map(|t| (t, series.get(&t).copied()))
+        .collect();
     let breaches = |v: f64| match operator {
         "GreaterThanThreshold" => v > threshold,
         "GreaterThanOrEqualToThreshold" => v >= threshold,
         "LessThanThreshold" => v < threshold,
         _ => v <= threshold,
     };
-    let present: Vec<(u64, f64)> = window.iter().filter_map(|(t, v)| v.map(|v| (*t, v))).collect();
+    let present: Vec<(u64, f64)> = window
+        .iter()
+        .filter_map(|(t, v)| v.map(|v| (*t, v)))
+        .collect();
     let unknown = window.len() - present.len();
     let data = json!({
         "version": "1.0",
@@ -251,8 +314,14 @@ fn judge(ctx: &Ctx, alarm: &Alarm) -> Result<Option<(String, String, Value)>, Fa
             _ => "INSUFFICIENT_DATA",
         };
         let reason = match verdict {
-            "INSUFFICIENT_DATA" => format!("Insufficient Data: {unknown} datapoint{} unknown.", if unknown == 1 { " was" } else { "s were" }),
-            _ => format!("No data in the last {periods} period{}, treated as {treat}.", if periods == 1 { "" } else { "s" }),
+            "INSUFFICIENT_DATA" => format!(
+                "Insufficient Data: {unknown} datapoint{} unknown.",
+                if unknown == 1 { " was" } else { "s were" }
+            ),
+            _ => format!(
+                "No data in the last {periods} period{}, treated as {treat}.",
+                if periods == 1 { "" } else { "s" }
+            ),
         };
         return Ok(Some((verdict.to_owned(), reason, data)));
     }
@@ -260,17 +329,29 @@ fn judge(ctx: &Ctx, alarm: &Alarm) -> Result<Option<(String, String, Value)>, Fa
     if treat == "breaching" {
         breaching += unknown as u64;
     }
-    let listed: Vec<String> = present.iter().rev().map(|(t, v)| format!("{v:?} ({})", short_time(*t))).collect();
+    let listed: Vec<String> = present
+        .iter()
+        .rev()
+        .map(|(t, v)| format!("{v:?} ({})", short_time(*t)))
+        .collect();
     let alarmed = breaching >= to_alarm;
     let count = present.len();
     let reason = format!(
         "Threshold Crossed: {} [{}] {} {}{words} the threshold ({threshold:?}).",
-        if count == 1 { "1 datapoint".to_owned() } else { format!("{count} out of the last {periods} datapoints") },
+        if count == 1 {
+            "1 datapoint".to_owned()
+        } else {
+            format!("{count} out of the last {periods} datapoints")
+        },
         listed.join(", "),
         if count == 1 { "was" } else { "were" },
         if alarmed { "" } else { "not " },
     );
-    Ok(Some((if alarmed { "ALARM" } else { "OK" }.to_owned(), reason, data)))
+    Ok(Some((
+        if alarmed { "ALARM" } else { "OK" }.to_owned(),
+        reason,
+        data,
+    )))
 }
 
 /// Works out an alarm's state again, and saves it if it changed.
@@ -302,11 +383,17 @@ fn change(ctx: &Ctx, alarm: &mut Alarm, state: &str, reason: String, data: Optio
     if !moved {
         return;
     }
-    history(ctx, &alarm.name, "StateUpdate", &format!("Alarm updated from {} to {state}", old.0), json!({
-        "version": "1.0",
-        "oldState": { "stateValue": old.0, "stateReason": old.1 },
-        "newState": { "stateValue": state, "stateReason": alarm.reason },
-    }));
+    history(
+        ctx,
+        &alarm.name,
+        "StateUpdate",
+        &format!("Alarm updated from {} to {state}", old.0),
+        json!({
+            "version": "1.0",
+            "oldState": { "stateValue": old.0, "stateReason": old.1 },
+            "newState": { "stateValue": state, "stateReason": alarm.reason },
+        }),
+    );
     let field = match state {
         "OK" => "OKActions",
         "ALARM" => "AlarmActions",
@@ -314,11 +401,17 @@ fn change(ctx: &Ctx, alarm: &mut Alarm, state: &str, reason: String, data: Optio
     };
     if flag(alarm.config.get("ActionsEnabled")) != Some(false) {
         for action in texts(alarm.config.get(field)) {
-            history(ctx, &alarm.name, "Action", &format!("Action {action} kept but not sent: ferrocloud has no SNS yet"), json!({
-                "actionState": "Failed",
-                "notificationResource": action,
-                "stateUpdateTimestamp": ctx.now,
-            }));
+            history(
+                ctx,
+                &alarm.name,
+                "Action",
+                &format!("Action {action} kept but not sent: ferrocloud has no SNS yet"),
+                json!({
+                    "actionState": "Failed",
+                    "notificationResource": action,
+                    "stateUpdateTimestamp": ctx.now,
+                }),
+            );
         }
     }
 }
@@ -335,9 +428,14 @@ pub fn evaluate_all(ctx: &Ctx) -> Vec<Alarm> {
 fn page(input: &Input, all: Vec<Value>, field: &str) -> Result<Value, Fault> {
     let most = whole(input.value("MaxRecords")).unwrap_or(50);
     if !(1..=100).contains(&most) {
-        return Err(invalid("The parameter MaxRecords must be between 1 and 100."));
+        return Err(invalid(
+            "The parameter MaxRecords must be between 1 and 100.",
+        ));
     }
-    let start: usize = input.text("NextToken").and_then(|t| t.parse().ok()).unwrap_or(0);
+    let start: usize = input
+        .text("NextToken")
+        .and_then(|t| t.parse().ok())
+        .unwrap_or(0);
     let most = most as usize;
     let mut out = json!({ field: all.iter().skip(start).take(most).collect::<Vec<_>>() });
     if start + most < all.len() {
@@ -353,7 +451,9 @@ pub fn describe(ctx: &Ctx, input: &Input) -> Result<Value, Fault> {
     if let Some(state) = state
         && !STATES.contains(&state)
     {
-        return Err(invalid(format!("The value {state} for parameter StateValue is invalid.")));
+        return Err(invalid(format!(
+            "The value {state} for parameter StateValue is invalid."
+        )));
     }
     let action = input.text("ActionPrefix");
     let types = texts(input.value("AlarmTypes"));
@@ -395,15 +495,26 @@ pub fn for_metric(ctx: &Ctx, input: &Input) -> Result<Value, Fault> {
             have.sort();
             have == want
         })
-        .filter(|a| input.text("Statistic").is_none_or(|s| a.config.get("Statistic").and_then(Value::as_str) == Some(s)))
-        .filter(|a| whole(input.value("Period")).is_none_or(|p| whole(a.config.get("Period")) == Some(p)))
+        .filter(|a| {
+            input
+                .text("Statistic")
+                .is_none_or(|s| a.config.get("Statistic").and_then(Value::as_str) == Some(s))
+        })
+        .filter(|a| {
+            whole(input.value("Period")).is_none_or(|p| whole(a.config.get("Period")) == Some(p))
+        })
         .map(shown)
         .collect();
     Ok(json!({ "MetricAlarms": found }))
 }
 
 fn not_found(what: &str) -> Fault {
-    Fault::new(404, "ResourceNotFoundException", format!("{what} does not exist.")).query_code("ResourceNotFound")
+    Fault::new(
+        404,
+        "ResourceNotFoundException",
+        format!("{what} does not exist."),
+    )
+    .query_code("ResourceNotFound")
 }
 
 pub fn delete(ctx: &Ctx, input: &Input) -> Result<Value, Fault> {
@@ -423,14 +534,24 @@ pub fn set_state(ctx: &Ctx, input: &Input) -> Result<Value, Fault> {
     let name = required(input, "AlarmName")?;
     let state = required(input, "StateValue")?;
     if !STATES.contains(&state) {
-        return Err(invalid(format!("The value {state} for parameter StateValue is invalid.")));
+        return Err(invalid(format!(
+            "The value {state} for parameter StateValue is invalid."
+        )));
     }
     let reason = required(input, "StateReason")?.to_owned();
-    let mut alarm = records::alarm(ctx.store, name).map_err(internal)?.ok_or_else(|| not_found(&format!("Alarm {name}")))?;
+    let mut alarm = records::alarm(ctx.store, name)
+        .map_err(internal)?
+        .ok_or_else(|| not_found(&format!("Alarm {name}")))?;
     // It holds until the alarm's next evaluation: one period on.
     let period = whole(alarm.config.get("Period")).unwrap_or(60).max(1) as u64;
     alarm.held_until = ctx.now + period * 1000;
-    change(ctx, &mut alarm, state, reason, input.text("StateReasonData").map(str::to_owned));
+    change(
+        ctx,
+        &mut alarm,
+        state,
+        reason,
+        input.text("StateReasonData").map(str::to_owned),
+    );
     Ok(json!({}))
 }
 
@@ -473,13 +594,20 @@ pub fn describe_history(ctx: &Ctx, input: &Input) -> Result<Value, Fault> {
 /// The alarm a `ResourceARN` names.
 fn by_arn(ctx: &Ctx, input: &Input) -> Result<Alarm, Fault> {
     let arn = required(input, "ResourceARN")?;
-    let name = arn
-        .split_once(":alarm:")
-        .map(|(_, n)| n)
-        .ok_or_else(|| invalid(format!("Invalid ARN {arn}: ferrocloud keeps tags on alarms.")))?;
+    let name = arn.split_once(":alarm:").map(|(_, n)| n).ok_or_else(|| {
+        invalid(format!(
+            "Invalid ARN {arn}: ferrocloud keeps tags on alarms."
+        ))
+    })?;
     records::alarm(ctx.store, name)
         .map_err(internal)?
-        .ok_or_else(|| Fault::new(404, "ResourceNotFoundException", format!("Alarm {name} does not exist.")))
+        .ok_or_else(|| {
+            Fault::new(
+                404,
+                "ResourceNotFoundException",
+                format!("Alarm {name} does not exist."),
+            )
+        })
 }
 
 pub fn tag(ctx: &Ctx, input: &Input) -> Result<Value, Fault> {
@@ -502,6 +630,10 @@ pub fn untag(ctx: &Ctx, input: &Input) -> Result<Value, Fault> {
 
 pub fn list_tags(ctx: &Ctx, input: &Input) -> Result<Value, Fault> {
     let alarm = by_arn(ctx, input)?;
-    let tags: Vec<Value> = alarm.tags.iter().map(|(k, v)| json!({ "Key": k, "Value": v })).collect();
+    let tags: Vec<Value> = alarm
+        .tags
+        .iter()
+        .map(|(k, v)| json!({ "Key": k, "Value": v }))
+        .collect();
     Ok(json!({ "Tags": tags }))
 }

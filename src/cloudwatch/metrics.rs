@@ -27,7 +27,9 @@ pub fn put(ctx: &Ctx, input: &Input) -> Result<Value, Fault> {
     }
     let data = objects(input.value("MetricData"));
     if data.is_empty() || data.len() > 1000 {
-        return Err(invalid("The parameter MetricData must hold between 1 and 1000 items."));
+        return Err(invalid(
+            "The parameter MetricData must hold between 1 and 1000 items.",
+        ));
     }
     let now = ctx.now / 1000;
     let mut out = Vec::new();
@@ -53,25 +55,51 @@ pub fn put(ctx: &Ctx, input: &Input) -> Result<Value, Fault> {
             return Err(invalid("A metric can have at most 30 dimensions."));
         }
         if let Some(stats) = field("StatisticValues").and_then(Value::as_object) {
-            let get = |k: &str| number(stats.get(k)).ok_or_else(|| missing(&format!("MetricData.member.{}.StatisticValues.{k}", i + 1)));
-            out.push(Datum { count: get("SampleCount")?, sum: get("Sum")?, min: get("Minimum")?, max: get("Maximum")?, ..base });
+            let get = |k: &str| {
+                number(stats.get(k)).ok_or_else(|| {
+                    missing(&format!("MetricData.member.{}.StatisticValues.{k}", i + 1))
+                })
+            };
+            out.push(Datum {
+                count: get("SampleCount")?,
+                sum: get("Sum")?,
+                min: get("Minimum")?,
+                max: get("Maximum")?,
+                ..base
+            });
         } else if let Some(values) = field("Values").and_then(Value::as_array) {
             let counts: Vec<f64> = field("Counts")
                 .and_then(Value::as_array)
                 .map(|c| c.iter().map(|v| number(Some(v)).unwrap_or(1.0)).collect())
                 .unwrap_or_default();
             for (j, value) in values.iter().enumerate() {
-                let value = number(Some(value)).ok_or_else(|| invalid("Values must be numbers."))?;
+                let value =
+                    number(Some(value)).ok_or_else(|| invalid("Values must be numbers."))?;
                 let count = counts.get(j).copied().unwrap_or(1.0);
-                out.push(Datum { count, sum: value * count, min: value, max: value, ..base.clone() });
+                out.push(Datum {
+                    count,
+                    sum: value * count,
+                    min: value,
+                    max: value,
+                    ..base.clone()
+                });
             }
         } else {
-            let value = number(field("Value"))
-                .ok_or_else(|| invalid(format!("The parameter MetricData.member.{}.Value is required.", i + 1)))?;
+            let value = number(field("Value")).ok_or_else(|| {
+                invalid(format!(
+                    "The parameter MetricData.member.{}.Value is required.",
+                    i + 1
+                ))
+            })?;
             if !value.is_finite() {
                 return Err(invalid("The value of a metric must be a finite number."));
             }
-            out.push(Datum { sum: value, min: value, max: value, ..base });
+            out.push(Datum {
+                sum: value,
+                min: value,
+                max: value,
+                ..base
+            });
         }
     }
     records::record(ctx.store, &out).map_err(crate::protocol::Fault::internal)?;
@@ -90,11 +118,21 @@ pub struct Stat {
 
 impl Stat {
     pub fn from(map: &Map<String, Value>) -> Result<Stat, Fault> {
-        let metric = map.get("Metric").and_then(Value::as_object).ok_or_else(|| missing("MetricStat.Metric"))?;
-        let text = |m: &Map<String, Value>, k: &str| m.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
+        let metric = map
+            .get("Metric")
+            .and_then(Value::as_object)
+            .ok_or_else(|| missing("MetricStat.Metric"))?;
+        let text = |m: &Map<String, Value>, k: &str| {
+            m.get(k)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        };
         let stat = text(map, "Stat");
         if !statistics::known(&stat) {
-            return Err(invalid(format!("The value {stat} for parameter MetricStat.Stat is invalid.")));
+            return Err(invalid(format!(
+                "The value {stat} for parameter MetricStat.Stat is invalid."
+            )));
         }
         Ok(Stat {
             namespace: text(metric, "Namespace"),
@@ -108,10 +146,16 @@ impl Stat {
 
     /// The statistic for each period from `start` to `end`.
     pub fn series(&self, ctx: &Ctx, start: u64, end: u64) -> Result<Series, Fault> {
-        let Some(found) = records::find(ctx.store, &self.namespace, &self.name, &self.dimensions).map_err(Fault::internal)? else {
+        let Some(found) = records::find(ctx.store, &self.namespace, &self.name, &self.dimensions)
+            .map_err(Fault::internal)?
+        else {
             return Ok(Series::new());
         };
-        if self.unit.as_ref().is_some_and(|u| Some(u) != found.unit.as_ref()) {
+        if self
+            .unit
+            .as_ref()
+            .is_some_and(|u| Some(u) != found.unit.as_ref())
+        {
             return Ok(Series::new());
         }
         let start = start - start % self.period;
@@ -137,7 +181,9 @@ fn window(input: &Input) -> Result<(u64, u64), Fault> {
     let start = time(input.value("StartTime")).ok_or_else(|| missing("StartTime"))?;
     let end = time(input.value("EndTime")).ok_or_else(|| missing("EndTime"))?;
     if end <= start {
-        return Err(invalid("The parameter StartTime must be less than the parameter EndTime."));
+        return Err(invalid(
+            "The parameter StartTime must be less than the parameter EndTime.",
+        ));
     }
     Ok((start.max(0.0) as u64, end.max(0.0).ceil() as u64))
 }
@@ -158,7 +204,9 @@ pub fn statistics(ctx: &Ctx, input: &Input) -> Result<Value, Fault> {
     }
     for stat in simple.iter().chain(&extended) {
         if !statistics::known(stat) {
-            return Err(invalid(format!("The value {stat} for parameter Statistics is invalid.")));
+            return Err(invalid(format!(
+                "The value {stat} for parameter Statistics is invalid."
+            )));
         }
     }
     if (end - start) / period > MAX_POINTS {
@@ -168,10 +216,17 @@ pub fn statistics(ctx: &Ctx, input: &Input) -> Result<Value, Fault> {
         )));
     }
     let unit = input.text("Unit");
-    let found = records::find(ctx.store, namespace, name, &dimensions(input.value("Dimensions"))).map_err(Fault::internal)?;
+    let found = records::find(
+        ctx.store,
+        namespace,
+        name,
+        &dimensions(input.value("Dimensions")),
+    )
+    .map_err(Fault::internal)?;
     let mut datapoints = Vec::new();
     if let Some(found) = found.filter(|f| unit.is_none_or(|u| f.unit.as_deref() == Some(u))) {
-        let points = records::points(ctx.store, found.id, start - start % period, end).map_err(Fault::internal)?;
+        let points = records::points(ctx.store, found.id, start - start % period, end)
+            .map_err(Fault::internal)?;
         for bucket in buckets(&points, period) {
             let mut point = json!({
                 "Timestamp": bucket.start,
@@ -181,7 +236,10 @@ pub fn statistics(ctx: &Ctx, input: &Input) -> Result<Value, Fault> {
                 point[stat] = json!(bucket.stat(stat));
             }
             if !extended.is_empty() {
-                let values: Map<String, Value> = extended.iter().map(|s| (s.clone(), json!(bucket.stat(s)))).collect();
+                let values: Map<String, Value> = extended
+                    .iter()
+                    .map(|s| (s.clone(), json!(bucket.stat(s))))
+                    .collect();
                 point["ExtendedStatistics"] = Value::Object(values);
             }
             datapoints.push(point);
@@ -206,22 +264,40 @@ impl Queries<'_> {
         if let Some(done) = self.done.borrow().get(id) {
             return Ok(done.clone());
         }
-        let query = self.by_id.get(id).ok_or_else(|| format!("No metric with the ID {id}"))?;
+        let query = self
+            .by_id
+            .get(id)
+            .ok_or_else(|| format!("No metric with the ID {id}"))?;
         if !self.working.borrow_mut().insert(id.to_owned()) {
             return Err(format!("The expression for {id} refers to itself"));
         }
-        let series = match (query.get("MetricStat").and_then(Value::as_object), query.get("Expression").and_then(Value::as_str)) {
-            (Some(stat), None) => Stat::from(stat).map_err(|f| f.message)?.series(self.ctx, self.start, self.end).map_err(|f| f.message)?,
+        let series = match (
+            query.get("MetricStat").and_then(Value::as_object),
+            query.get("Expression").and_then(Value::as_str),
+        ) {
+            (Some(stat), None) => Stat::from(stat)
+                .map_err(|f| f.message)?
+                .series(self.ctx, self.start, self.end)
+                .map_err(|f| f.message)?,
             (None, Some(expression)) => match math::evaluate(expression, self)? {
                 Val::Series(series) => series,
                 Val::Number(n) => {
                     // A number holds at every time the metrics have.
-                    let times: BTreeSet<u64> = self.all().into_iter().flat_map(|s| s.into_keys()).collect();
+                    let times: BTreeSet<u64> =
+                        self.all().into_iter().flat_map(|s| s.into_keys()).collect();
                     times.into_iter().map(|t| (t, n)).collect()
                 }
-                Val::Many(_) => return Err(format!("The expression for {id} gives several time series; ferrocloud gives one per query")),
+                Val::Many(_) => {
+                    return Err(format!(
+                        "The expression for {id} gives several time series; ferrocloud gives one per query"
+                    ));
+                }
             },
-            _ => return Err(format!("The query {id} must have exactly one of MetricStat and Expression")),
+            _ => {
+                return Err(format!(
+                    "The query {id} must have exactly one of MetricStat and Expression"
+                ));
+            }
         };
         self.working.borrow_mut().remove(id);
         self.done.borrow_mut().insert(id.to_owned(), series.clone());
@@ -245,18 +321,37 @@ impl Lookup for Queries<'_> {
 
 /// What a list of queries gives: each returned query's ID, label and
 /// series.
-pub fn run_queries(ctx: &Ctx, queries: &[&Map<String, Value>], start: u64, end: u64) -> Result<Vec<(String, String, Series)>, Fault> {
+pub fn run_queries(
+    ctx: &Ctx,
+    queries: &[&Map<String, Value>],
+    start: u64,
+    end: u64,
+) -> Result<Vec<(String, String, Series)>, Fault> {
     let mut by_id = BTreeMap::new();
     for query in queries {
-        let id = query.get("Id").and_then(Value::as_str).ok_or_else(|| missing("MetricDataQueries.member.Id"))?;
+        let id = query
+            .get("Id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| missing("MetricDataQueries.member.Id"))?;
         if !id.starts_with(|c: char| c.is_ascii_lowercase()) {
-            return Err(invalid(format!("The value {id} for parameter MetricDataQueries.member.Id is invalid: it must start with a lowercase letter.")));
+            return Err(invalid(format!(
+                "The value {id} for parameter MetricDataQueries.member.Id is invalid: it must start with a lowercase letter."
+            )));
         }
         if by_id.insert(id.to_owned(), *query).is_some() {
-            return Err(invalid(format!("The values for parameter id in MetricDataQueries are not unique: {id}.")));
+            return Err(invalid(format!(
+                "The values for parameter id in MetricDataQueries are not unique: {id}."
+            )));
         }
     }
-    let runner = Queries { ctx, start, end, by_id, done: RefCell::default(), working: RefCell::default() };
+    let runner = Queries {
+        ctx,
+        start,
+        end,
+        by_id,
+        done: RefCell::default(),
+        working: RefCell::default(),
+    };
     let mut out = Vec::new();
     for query in queries {
         if super::wire::flag(query.get("ReturnData")) == Some(false) {
@@ -285,15 +380,21 @@ pub fn run_queries(ctx: &Ctx, queries: &[&Map<String, Value>], start: u64, end: 
 pub fn data(ctx: &Ctx, input: &Input) -> Result<Value, Fault> {
     let queries = objects(input.value("MetricDataQueries"));
     if queries.is_empty() || queries.len() > 500 {
-        return Err(invalid("The parameter MetricDataQueries must hold between 1 and 500 queries."));
+        return Err(invalid(
+            "The parameter MetricDataQueries must hold between 1 and 500 queries.",
+        ));
     }
     let (start, end) = window(input)?;
-    let newest_first = input.text("ScanBy").unwrap_or("TimestampDescending") == "TimestampDescending";
-    let most = whole(input.value("MaxDatapoints")).unwrap_or(100_800).max(1) as usize;
+    let newest_first =
+        input.text("ScanBy").unwrap_or("TimestampDescending") == "TimestampDescending";
+    let most = whole(input.value("MaxDatapoints"))
+        .unwrap_or(100_800)
+        .max(1) as usize;
     let results: Vec<Value> = run_queries(ctx, &queries, start, end)?
         .into_iter()
         .map(|(id, label, series)| {
-            let mut points: Vec<(u64, f64)> = series.into_iter().filter(|(t, _)| *t < end).collect();
+            let mut points: Vec<(u64, f64)> =
+                series.into_iter().filter(|(t, _)| *t < end).collect();
             if newest_first {
                 points.reverse();
             }
@@ -317,11 +418,25 @@ pub fn list(ctx: &Ctx, input: &Input) -> Result<Value, Fault> {
         .collect();
     let since = match input.text("RecentlyActive") {
         Some("PT3H") => Some((ctx.now / 1000).saturating_sub(3 * 3600)),
-        Some(other) => return Err(invalid(format!("The value {other} for parameter RecentlyActive is invalid: only PT3H."))),
+        Some(other) => {
+            return Err(invalid(format!(
+                "The value {other} for parameter RecentlyActive is invalid: only PT3H."
+            )));
+        }
         None => None,
     };
-    let all = records::series(ctx.store, input.text("Namespace"), input.text("MetricName"), &having, since).map_err(Fault::internal)?;
-    let start: usize = input.text("NextToken").and_then(|t| t.parse().ok()).unwrap_or(0);
+    let all = records::series(
+        ctx.store,
+        input.text("Namespace"),
+        input.text("MetricName"),
+        &having,
+        since,
+    )
+    .map_err(Fault::internal)?;
+    let start: usize = input
+        .text("NextToken")
+        .and_then(|t| t.parse().ok())
+        .unwrap_or(0);
     const PAGE: usize = 500;
     let metrics: Vec<Value> = all
         .iter()

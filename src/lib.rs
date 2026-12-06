@@ -22,7 +22,7 @@
 //! - `json_input.rs`: a JSON-protocol request's fields, tags and times.
 //! - `query.rs`: the query protocol's form fields and XML replies.
 //! - `sts/`, `iam/`, `s3/`, `sqs/`, `secretsmanager/`, `ssm/`,
-//!   `dynamodb/`: the services, one folder each.
+//!   `dynamodb/`, `cloudwatch/`: the services, one folder each.
 //! - `objects/`: object storage with no AWS in it, which S3 is built on.
 //! - `queues/`: message queues with no AWS in it, which SQS is built on.
 //! - `secrets/`: named values with versions, with no AWS in it, which
@@ -37,6 +37,7 @@ pub mod base64;
 pub mod capture;
 pub mod cbor;
 pub mod clock;
+pub mod cloudwatch;
 pub mod console;
 pub mod dynamodb;
 pub mod events;

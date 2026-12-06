@@ -18,7 +18,11 @@ pub fn inventory(store: &Store) -> Result<Vec<Listing>, String> {
     let metrics = metric_records::series(store, None, None, &[], None)?
         .into_iter()
         .map(|s| {
-            let dimensions: Vec<String> = s.dimensions.iter().map(|(k, v)| format!("{k}={v}")).collect();
+            let dimensions: Vec<String> = s
+                .dimensions
+                .iter()
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect();
             Item {
                 cells: vec![
                     s.namespace.clone(),
@@ -39,7 +43,12 @@ pub fn inventory(store: &Store) -> Result<Vec<Listing>, String> {
     let alarms = records::alarms(store)?
         .into_iter()
         .map(|a| {
-            let metric = a.config.get("MetricName").and_then(Value::as_str).unwrap_or("(metric math)").to_owned();
+            let metric = a
+                .config
+                .get("MetricName")
+                .and_then(Value::as_str)
+                .unwrap_or("(metric math)")
+                .to_owned();
             Item {
                 cells: vec![a.name.clone(), a.state.clone(), metric, a.reason.clone()],
                 detail: json!({
@@ -56,7 +65,11 @@ pub fn inventory(store: &Store) -> Result<Vec<Listing>, String> {
     let dashboards = records::dashboards(store)?
         .into_iter()
         .map(|d| Item {
-            cells: vec![d.name.clone(), d.body.len().to_string(), clock::iso8601_millis(d.modified)],
+            cells: vec![
+                d.name.clone(),
+                d.body.len().to_string(),
+                clock::iso8601_millis(d.modified),
+            ],
             detail: json!({
                 "name": d.name,
                 "body": serde_json::from_str::<Value>(&d.body).unwrap_or(Value::Null),
@@ -65,9 +78,21 @@ pub fn inventory(store: &Store) -> Result<Vec<Listing>, String> {
         })
         .collect();
     Ok(vec![
-        Listing { title: "Metrics", columns: &["Namespace", "Name", "Dimensions", "Last data"], items: metrics },
-        Listing { title: "Alarms", columns: &["Name", "State", "Metric", "Reason"], items: alarms },
-        Listing { title: "Dashboards", columns: &["Name", "Size", "Last modified"], items: dashboards },
+        Listing {
+            title: "Metrics",
+            columns: &["Namespace", "Name", "Dimensions", "Last data"],
+            items: metrics,
+        },
+        Listing {
+            title: "Alarms",
+            columns: &["Name", "State", "Metric", "Reason"],
+            items: alarms,
+        },
+        Listing {
+            title: "Dashboards",
+            columns: &["Name", "Size", "Last modified"],
+            items: dashboards,
+        },
     ])
 }
 
@@ -80,7 +105,11 @@ pub fn browse(store: &Store, path: &str) -> Result<Value, String> {
     let now = clock::now();
     let from = now.saturating_sub(MONITORED);
     let mut out = serde_json::Map::new();
-    for (name, stat) in [("Requests", "Sum"), ("Errors", "Sum"), ("Latency", "Average")] {
+    for (name, stat) in [
+        ("Requests", "Sum"),
+        ("Errors", "Sum"),
+        ("Latency", "Average"),
+    ] {
         let dimensions = [("Service".to_owned(), service.to_owned())];
         let points = match metric_records::find(store, "ferrocloud", name, &dimensions)? {
             Some(series) => metric_records::points(store, series.id, from - from % 60, now + 1)?,
@@ -88,7 +117,10 @@ pub fn browse(store: &Store, path: &str) -> Result<Value, String> {
         };
         let values: Vec<Value> = buckets(&points, 60)
             .into_iter()
-            .filter_map(|b| b.stat(stat).map(|v| json!({ "time": clock::iso8601(b.start), "value": v })))
+            .filter_map(|b| {
+                b.stat(stat)
+                    .map(|v| json!({ "time": clock::iso8601(b.start), "value": v }))
+            })
             .collect();
         out.insert(name.to_owned(), Value::Array(values));
     }

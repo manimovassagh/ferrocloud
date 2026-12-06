@@ -37,13 +37,17 @@ fn tokens(text: &str) -> Result<Vec<Token>, String> {
         let c = chars[i];
         if c.is_whitespace() {
             i += 1;
-        } else if c.is_ascii_digit() || (c == '.' && chars.get(i + 1).is_some_and(char::is_ascii_digit)) {
+        } else if c.is_ascii_digit()
+            || (c == '.' && chars.get(i + 1).is_some_and(char::is_ascii_digit))
+        {
             let start = i;
             while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '.') {
                 i += 1;
             }
             let text: String = chars[start..i].iter().collect();
-            out.push(Token::Number(text.parse().map_err(|_| format!("bad number {text}"))?));
+            out.push(Token::Number(
+                text.parse().map_err(|_| format!("bad number {text}"))?,
+            ));
         } else if c.is_alphabetic() || c == '_' {
             let start = i;
             while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_') {
@@ -133,7 +137,9 @@ impl Parser<'_> {
                     match self.expression()? {
                         Val::Series(s) => many.push(s),
                         Val::Many(more) => many.extend(more),
-                        Val::Number(_) => return Err("A list holds time series, not numbers".into()),
+                        Val::Number(_) => {
+                            return Err("A list holds time series, not numbers".into());
+                        }
                     }
                     if self.is(',') {
                         self.at += 1;
@@ -148,7 +154,11 @@ impl Parser<'_> {
                 self.at += 1;
                 if self.is('(') {
                     self.at += 1;
-                    let argument = if self.is(')') { None } else { Some(self.expression()?) };
+                    let argument = if self.is(')') {
+                        None
+                    } else {
+                        Some(self.expression()?)
+                    };
                     self.expect(')')?;
                     function(&word, argument, self.lookup)
                 } else {
@@ -172,7 +182,9 @@ fn apply(a: f64, b: f64, op: char) -> Option<f64> {
 
 fn combine(left: Val, right: Val, op: char) -> Result<Val, String> {
     let map = |s: Series, f: &dyn Fn(f64) -> Option<f64>| -> Series {
-        s.into_iter().filter_map(|(t, v)| f(v).map(|v| (t, v))).collect()
+        s.into_iter()
+            .filter_map(|(t, v)| f(v).map(|v| (t, v)))
+            .collect()
     };
     Ok(match (left, right) {
         (Val::Number(a), Val::Number(b)) => Val::Number(apply(a, b, op).unwrap_or(f64::NAN)),
@@ -183,8 +195,16 @@ fn combine(left: Val, right: Val, op: char) -> Result<Val, String> {
                 .filter_map(|(t, x)| b.get(&t).and_then(|y| apply(x, *y, op)).map(|v| (t, v)))
                 .collect(),
         ),
-        (Val::Many(many), Val::Number(n)) => Val::Many(many.into_iter().map(|s| map(s, &|v| apply(v, n, op))).collect()),
-        (Val::Number(n), Val::Many(many)) => Val::Many(many.into_iter().map(|s| map(s, &|v| apply(n, v, op))).collect()),
+        (Val::Many(many), Val::Number(n)) => Val::Many(
+            many.into_iter()
+                .map(|s| map(s, &|v| apply(v, n, op)))
+                .collect(),
+        ),
+        (Val::Number(n), Val::Many(many)) => Val::Many(
+            many.into_iter()
+                .map(|s| map(s, &|v| apply(n, v, op)))
+                .collect(),
+        ),
         _ => return Err("Math between two lists of time series isn't supported".into()),
     })
 }
@@ -208,9 +228,13 @@ fn function(name: &str, argument: Option<Val>, lookup: &dyn Lookup) -> Result<Va
     };
     match (name.as_str(), argument) {
         ("ABS", Val::Number(n)) => Ok(Val::Number(n.abs())),
-        ("ABS", Val::Series(s)) => Ok(Val::Series(s.into_iter().map(|(t, v)| (t, v.abs())).collect())),
+        ("ABS", Val::Series(s)) => Ok(Val::Series(
+            s.into_iter().map(|(t, v)| (t, v.abs())).collect(),
+        )),
         ("ABS", Val::Many(many)) => Ok(Val::Many(
-            many.into_iter().map(|s| s.into_iter().map(|(t, v)| (t, v.abs())).collect()).collect(),
+            many.into_iter()
+                .map(|s| s.into_iter().map(|(t, v)| (t, v.abs())).collect())
+                .collect(),
         )),
         ("SUM" | "AVG" | "MIN" | "MAX", Val::Many(many)) => {
             let mut at: BTreeMap<u64, Vec<f64>> = BTreeMap::new();
@@ -219,20 +243,30 @@ fn function(name: &str, argument: Option<Val>, lookup: &dyn Lookup) -> Result<Va
                     at.entry(t).or_default().push(v);
                 }
             }
-            Ok(Val::Series(at.into_iter().filter_map(|(t, values)| reduce(&values).map(|v| (t, v))).collect()))
+            Ok(Val::Series(
+                at.into_iter()
+                    .filter_map(|(t, values)| reduce(&values).map(|v| (t, v)))
+                    .collect(),
+            ))
         }
         ("SUM" | "AVG" | "MIN" | "MAX", Val::Series(s)) => {
             let values: Vec<f64> = s.values().copied().collect();
             Ok(Val::Number(reduce(&values).unwrap_or(0.0)))
         }
         ("SUM" | "AVG" | "MIN" | "MAX", Val::Number(n)) => Ok(Val::Number(n)),
-        (other, _) => Err(format!("Unknown function {other}: ferrocloud's metric math has SUM, AVG, MIN, MAX, ABS and METRICS")),
+        (other, _) => Err(format!(
+            "Unknown function {other}: ferrocloud's metric math has SUM, AVG, MIN, MAX, ABS and METRICS"
+        )),
     }
 }
 
 /// Works out an expression.
 pub fn evaluate(text: &str, lookup: &dyn Lookup) -> Result<Val, String> {
-    let mut parser = Parser { tokens: tokens(text)?, at: 0, lookup };
+    let mut parser = Parser {
+        tokens: tokens(text)?,
+        at: 0,
+        lookup,
+    };
     let value = parser.expression()?;
     if parser.at != parser.tokens.len() {
         return Err("Unexpected text after the expression".into());
@@ -254,7 +288,10 @@ mod tests {
             }
         }
         fn all(&self) -> Vec<Series> {
-            vec![self.series("errors").unwrap(), self.series("requests").unwrap()]
+            vec![
+                self.series("errors").unwrap(),
+                self.series("requests").unwrap(),
+            ]
         }
     }
 
@@ -262,9 +299,15 @@ mod tests {
     fn works_out_expressions() {
         let rate = evaluate("100 * errors / requests", &Two).unwrap();
         assert_eq!(rate, Val::Series([(60, 10.0)].into()));
-        assert_eq!(evaluate("SUM(METRICS())", &Two).unwrap(), Val::Series([(60, 11.0), (120, 3.0), (180, 5.0)].into()));
+        assert_eq!(
+            evaluate("SUM(METRICS())", &Two).unwrap(),
+            Val::Series([(60, 11.0), (120, 3.0), (180, 5.0)].into())
+        );
         assert_eq!(evaluate("MAX(requests)", &Two).unwrap(), Val::Number(10.0));
-        assert_eq!(evaluate("AVG([errors, requests])", &Two).unwrap(), Val::Series([(60, 5.5), (120, 1.5), (180, 5.0)].into()));
+        assert_eq!(
+            evaluate("AVG([errors, requests])", &Two).unwrap(),
+            Val::Series([(60, 5.5), (120, 1.5), (180, 5.0)].into())
+        );
         assert_eq!(evaluate("-(2 + 1) * 2", &Two).unwrap(), Val::Number(-6.0));
         assert!(evaluate("nope + 1", &Two).is_err());
         assert!(evaluate("RATE(errors)", &Two).is_err());

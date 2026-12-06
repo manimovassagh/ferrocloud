@@ -28,7 +28,12 @@ pub const TIMES: &[&str] = &[
 
 /// The request's fields, whichever protocol it came in.
 pub fn input(call: &Call) -> Result<Input, Fault> {
-    let bad = |what: &str| Fault::bad_request("SerializationException", format!("the request body isn't {what}"));
+    let bad = |what: &str| {
+        Fault::bad_request(
+            "SerializationException",
+            format!("the request body isn't {what}"),
+        )
+    };
     match call.route.protocol {
         Protocol::Cbor => match crate::cbor::decode(&call.body) {
             Ok(Value::Object(map)) => Ok(Input::from_map(map)),
@@ -64,11 +69,17 @@ fn form(params: &crate::query::Params) -> Map<String, Value> {
                 Value::Object(object) => object,
                 other => {
                     *other = Value::Object(Map::new());
-                    let Value::Object(object) = other else { unreachable!() };
+                    let Value::Object(object) = other else {
+                        unreachable!()
+                    };
                     object
                 }
             };
-            node = object.entry(step).or_insert(if last { Value::String(value.clone()) } else { Value::Object(Map::new()) });
+            node = object.entry(step).or_insert(if last {
+                Value::String(value.clone())
+            } else {
+                Value::Object(Map::new())
+            });
             i += 1;
         }
     }
@@ -171,7 +182,10 @@ pub fn time(value: Option<&Value>) -> Option<f64> {
             if let Ok(seconds) = s.parse::<f64>() {
                 return Some(seconds);
             }
-            let text = s.trim().trim_end_matches("+00:00").trim_end_matches("+0000");
+            let text = s
+                .trim()
+                .trim_end_matches("+00:00")
+                .trim_end_matches("+0000");
             let whole = clock::parse_date(text)? as f64;
             let fraction = text
                 .split_once('.')
@@ -185,7 +199,7 @@ pub fn time(value: Option<&Value>) -> Option<f64> {
 }
 
 /// A list of objects.
-pub fn objects<'a>(value: Option<&'a Value>) -> Vec<&'a Map<String, Value>> {
+pub fn objects(value: Option<&Value>) -> Vec<&Map<String, Value>> {
     value
         .and_then(Value::as_array)
         .map(|l| l.iter().filter_map(Value::as_object).collect())
@@ -196,7 +210,11 @@ pub fn objects<'a>(value: Option<&'a Value>) -> Vec<&'a Map<String, Value>> {
 pub fn texts(value: Option<&Value>) -> Vec<String> {
     value
         .and_then(Value::as_array)
-        .map(|l| l.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+        .map(|l| {
+            l.iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -205,14 +223,24 @@ pub fn dimensions(value: Option<&Value>) -> Vec<(String, String)> {
     objects(value)
         .into_iter()
         .map(|d| {
-            let text = |k: &str| d.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
+            let text = |k: &str| {
+                d.get(k)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned()
+            };
             (text("Name"), text("Value"))
         })
         .collect()
 }
 
 pub fn dimensions_json(dimensions: &[(String, String)]) -> Value {
-    Value::Array(dimensions.iter().map(|(k, v)| json!({ "Name": k, "Value": v })).collect())
+    Value::Array(
+        dimensions
+            .iter()
+            .map(|(k, v)| json!({ "Name": k, "Value": v }))
+            .collect(),
+    )
 }
 
 #[cfg(test)]
@@ -239,10 +267,15 @@ mod tests {
     #[test]
     fn writes_xml_with_members_and_times() {
         let mut xml = String::new();
-        element(&mut xml, "Datapoints", &json!([{"Timestamp": 1.5, "Sum": 2.0}]), false);
+        element(
+            &mut xml,
+            "Datapoints",
+            &json!([{"Timestamp": 1.5, "Sum": 2.0}]),
+            false,
+        );
         assert_eq!(
             xml,
-            "<Datapoints><member><Sum>2.0</Sum><Timestamp>1970-01-01T00:00:01.500Z</Timestamp></member></Datapoints>"
+            "<Datapoints><member><Timestamp>1970-01-01T00:00:01.500Z</Timestamp><Sum>2.0</Sum></member></Datapoints>"
         );
     }
 

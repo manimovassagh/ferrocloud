@@ -36,7 +36,8 @@ pub struct Ctx<'a> {
 }
 
 fn invalid(message: impl Into<String>) -> Fault {
-    Fault::bad_request("InvalidParameterValueException", message).query_code("InvalidParameterValue")
+    Fault::bad_request("InvalidParameterValueException", message)
+        .query_code("InvalidParameterValue")
 }
 
 fn missing(name: &str) -> Fault {
@@ -48,7 +49,10 @@ fn missing(name: &str) -> Fault {
 }
 
 fn required<'a>(input: &'a Input, name: &str) -> Result<&'a str, Fault> {
-    input.text(name).filter(|t| !t.is_empty()).ok_or_else(|| missing(name))
+    input
+        .text(name)
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| missing(name))
 }
 
 fn run(operation: &str, ctx: &Ctx, input: &Input) -> Result<Value, Fault> {
@@ -114,16 +118,27 @@ impl Service for CloudWatch {
             let input = wire::input(&call)?;
             let operation = match call.route.operation.clone() {
                 Some(op) => op,
-                None => crate::query::Params::of(&call).get("Action").unwrap_or_default().to_owned(),
+                None => crate::query::Params::of(&call)
+                    .get("Action")
+                    .unwrap_or_default()
+                    .to_owned(),
             };
-            let ctx = Ctx { store, now: crate::clock::now_millis(), region: call.route.region.clone() };
+            let ctx = Ctx {
+                store,
+                now: crate::clock::now_millis(),
+                region: call.route.region.clone(),
+            };
             let result = run(&operation, &ctx, &input)?;
             Ok(wire::reply(protocol, &operation, &result, &call.request_id))
         })
     }
 
     fn tick(&self, store: &Store, now_ms: u64) {
-        let ctx = Ctx { store, now: now_ms, region: crate::DEFAULT_REGION.to_owned() };
+        let ctx = Ctx {
+            store,
+            now: now_ms,
+            region: crate::DEFAULT_REGION.to_owned(),
+        };
         alarms::evaluate_all(&ctx);
     }
 

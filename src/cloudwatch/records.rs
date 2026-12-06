@@ -92,8 +92,7 @@ fn alarm_row(r: &rusqlite::Row) -> rusqlite::Result<Alarm> {
     })
 }
 
-const ALARM_COLUMNS: &str =
-    "name, config, state, reason, reason_data, state_updated, transitioned, config_updated, held_until, tags";
+const ALARM_COLUMNS: &str = "name, config, state, reason, reason_data, state_updated, transitioned, config_updated, held_until, tags";
 
 pub fn save_alarm(store: &Store, alarm: &Alarm) -> Result<(), String> {
     store
@@ -133,7 +132,9 @@ pub fn alarm(store: &Store, name: &str) -> Result<Option<Alarm>, String> {
 pub fn alarms(store: &Store) -> Result<Vec<Alarm>, String> {
     let db = store.db();
     let mut query = db
-        .prepare(&format!("SELECT {ALARM_COLUMNS} FROM cloudwatch_alarms ORDER BY name"))
+        .prepare(&format!(
+            "SELECT {ALARM_COLUMNS} FROM cloudwatch_alarms ORDER BY name"
+        ))
         .map_err(|e| e.to_string())?;
     query
         .query_map([], alarm_row)
@@ -144,7 +145,12 @@ pub fn alarms(store: &Store) -> Result<Vec<Alarm>, String> {
 pub fn delete_alarm(store: &Store, name: &str) -> Result<(), String> {
     let db = store.db();
     db.execute("DELETE FROM cloudwatch_alarms WHERE name = ?1", [name])
-        .and_then(|_| db.execute("DELETE FROM cloudwatch_alarm_history WHERE name = ?1", [name]))
+        .and_then(|_| {
+            db.execute(
+                "DELETE FROM cloudwatch_alarm_history WHERE name = ?1",
+                [name],
+            )
+        })
         .map(drop)
         .map_err(|e| e.to_string())
 }
