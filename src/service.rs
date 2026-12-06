@@ -124,6 +124,8 @@ impl Registry {
             .with(crate::iam::Iam)
             .with(crate::s3::S3)
             .with(crate::sqs::Sqs::default())
+            .with(crate::secretsmanager::SecretsManager)
+            .with(crate::ssm::Ssm)
     }
 
     pub fn with(mut self, service: impl Service + 'static) -> Self {

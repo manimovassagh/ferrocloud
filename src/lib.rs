@@ -16,18 +16,25 @@
 //! - `local.rs`: running it on a computer: its data folder, the browser,
 //!   and asking a running one things (`ferrocloud start`, `status`…).
 //! - `clock.rs`: timestamps in the formats the APIs use.
+//! - `base64.rs`: binary values in JSON, both ways.
 //! - `md5.rs`: the hash S3's ETags and SQS's checksums are made of.
+//! - `json_input.rs`: a JSON-protocol request's fields, tags and times.
 //! - `query.rs`: the query protocol's form fields and XML replies.
-//! - `sts/`, `iam/`, `s3/`, `sqs/`: the services, one folder each.
+//! - `sts/`, `iam/`, `s3/`, `sqs/`, `secretsmanager/`, `ssm/`: the
+//!   services, one folder each.
 //! - `objects/`: object storage with no AWS in it, which S3 is built on.
 //! - `queues/`: message queues with no AWS in it, which SQS is built on.
+//! - `secrets/`: named values with versions, with no AWS in it, which
+//!   Secrets Manager and Parameter Store are built on.
 
 pub mod admin;
+pub mod base64;
 pub mod capture;
 pub mod clock;
 pub mod console;
 pub mod events;
 pub mod iam;
+pub mod json_input;
 pub mod local;
 pub mod md5;
 pub mod objects;
@@ -36,9 +43,12 @@ pub mod query;
 pub mod queues;
 pub mod route;
 pub mod s3;
+pub mod secrets;
+pub mod secretsmanager;
 pub mod server;
 pub mod service;
 pub mod sqs;
+pub mod ssm;
 pub mod store;
 pub mod sts;
 

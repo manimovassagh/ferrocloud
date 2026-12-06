@@ -211,7 +211,7 @@ pub fn message_md5(attributes: &Value) -> Result<Option<String>, Fault> {
         if kind.starts_with("Binary") {
             let raw = value["BinaryValue"]
                 .as_str()
-                .and_then(base64_decode)
+                .and_then(crate::base64::decode)
                 .ok_or_else(|| bad_value(&format!("MessageAttribute.{name}"), "BinaryValue"))?;
             bytes.push(2);
             push(&mut bytes, &raw);
@@ -247,32 +247,6 @@ pub fn pick_message(attributes: &Value, names: &[String]) -> Map<String, Value> 
         .collect()
 }
 
-/// Standard base64, with or without padding.
-fn base64_decode(text: &str) -> Option<Vec<u8>> {
-    let value = |c: u8| match c {
-        b'A'..=b'Z' => Some(c - b'A'),
-        b'a'..=b'z' => Some(c - b'a' + 26),
-        b'0'..=b'9' => Some(c - b'0' + 52),
-        b'+' => Some(62),
-        b'/' => Some(63),
-        _ => None,
-    };
-    let clean: Vec<u8> = text
-        .bytes()
-        .filter(|c| !c.is_ascii_whitespace() && *c != b'=')
-        .collect();
-    let mut out = Vec::with_capacity(clean.len() * 3 / 4);
-    for chunk in clean.chunks(4) {
-        let mut acc = 0u32;
-        for (i, c) in chunk.iter().enumerate() {
-            acc |= u32::from(value(*c)?) << (18 - 6 * i);
-        }
-        let bytes = acc.to_be_bytes();
-        out.extend_from_slice(&bytes[1..chunk.len()]);
-    }
-    Some(out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -294,13 +268,6 @@ mod tests {
         assert_eq!(md5, md5_hex(&bytes));
         assert_eq!(message_md5(&json!({})).unwrap(), None);
         assert!(message_md5(&json!({"x": {"StringValue": "1"}})).is_err());
-    }
-
-    #[test]
-    fn decodes_base64() {
-        assert_eq!(base64_decode("aGVsbG8=").unwrap(), b"hello");
-        assert_eq!(base64_decode("aGk").unwrap(), b"hi");
-        assert!(base64_decode("!!").is_none());
     }
 
     #[test]

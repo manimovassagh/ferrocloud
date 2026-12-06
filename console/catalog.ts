@@ -13,6 +13,7 @@ export const CATEGORIES = [
   { name: "Application integration", tile: "linear-gradient(135deg, #b0084d, #ff4f8b)" },
   { name: "Databases", tile: "linear-gradient(135deg, #2e27ad, #527fff)" },
   { name: "Compute", tile: "linear-gradient(135deg, #c8511b, #ff9900)" },
+  { name: "Management", tile: "linear-gradient(135deg, #116d5b, #3ba58f)" },
   { name: "Other services", tile: "linear-gradient(135deg, #545b64, #8d99a8)" },
   { name: "Security and identity", tile: "linear-gradient(135deg, #bd0816, #ff5252)" },
 ];
@@ -32,6 +33,8 @@ const CATALOG: Record<string, Entry> = {
   sns: { title: "SNS", category: "Application integration", icon: "bell", about: "Topics and subscriptions", planned: "coming next" },
   dynamodb: { title: "DynamoDB", category: "Databases", icon: "table", about: "Tables of items", planned: "planned" },
   lambda: { title: "Lambda", category: "Compute", icon: "bolt", about: "Functions", planned: "planned" },
+  ssm: { title: "Systems Manager", category: "Management", icon: "sliders", about: "Parameter Store: settings by path" },
+  secretsmanager: { title: "Secrets Manager", category: "Security and identity", icon: "lock", about: "Passwords and keys, with versions" },
   iam: { category: "Security and identity", icon: "key", about: "Roles, users and policies" },
   sts: { category: "Security and identity", icon: "badge", about: "Temporary credentials, used by tools" },
 };
@@ -58,6 +61,7 @@ const ICONS: Record<string, string> = {
   key: "M8 16a4 4 0 1 1 3.9-5H21v3h-2v2h-3v-2h-4.1A4 4 0 0 1 8 16zm0-4h.01",
   badge: "M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6zm-3 9 2 2 4-4",
   cube: "M12 3 4 7.5v9L12 21l8-4.5v-9zM4 7.5 12 12l8-4.5M12 12v9",
+  sliders: "M4 6h9m4 0h3M4 12h3m4 0h9M4 18h11m4 0h1M15 4v4M9 10v4M17 16v4",
   messages: "M5 4h14v16H5zM8 8h8M8 12h8M8 16h5",
   activity: "M3 12h4l3-7 4 14 3-7h4",
   folder: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",

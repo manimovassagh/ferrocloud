@@ -97,8 +97,8 @@ why.
 
 ## Where it stands
 
-Version 0.7.0 is released; 0.8.0 (the console's tables) is ready on a
-branch (see the roadmap).
+Version 0.9.0: six services. The console's tables (step 2) are to be
+built in React (see the roadmap).
 
 | Service | What works |
 | --- | --- |
@@ -106,6 +106,8 @@ branch (see the roadmap).
 | SQS | Standard and FIFO queues (message groups, deduplication by ID or by content), long polling, batches of up to ten, visibility timeouts and delays, dead-letter queues, message attributes with the MD5s the SDKs check, tags; in both the JSON and the query protocol. 18 operations |
 | IAM | Roles, users, managed policies with versions, inline and attached policies, instance profiles, access keys, tags. 58 operations |
 | STS | `GetCallerIdentity`, `GetSessionToken`, `AssumeRole`, `AssumeRoleWithWebIdentity` |
+| Secrets Manager | Secrets with string or binary values, versions with `AWSCURRENT`/`AWSPREVIOUS` and custom stages, idempotent `ClientRequestToken`, by name, ARN or partial ARN; delete with a recovery window or at once, restore; filters, tags, batch get, random passwords. Resource policies and KMS keys kept. 18 operations |
+| SSM Parameter Store | `String`, `StringList` and `SecureString` parameters; versions, history, labels and selectors (`name:3`, `name:label`); paths, recursive, paged by ten; filters, tags. A `SecureString` read without decryption is opaque. KMS keys, tiers and policies kept. 13 operations |
 
 The account is always `000000000000`; the region is whatever a request
 is signed for, `us-east-1` when it names none.
@@ -113,7 +115,7 @@ is signed for, `us-east-1` when it names none.
 ## Architecture
 
 ```
-request ─► server.rs ─► route.rs ──► service (s3/, sqs/, iam/, sts/) ──► core (objects/, queues/)
+request ─► server.rs ─► route.rs ──► service (s3/, sqs/, ssm/…) ──► core (objects/, queues/, secrets/)
               │            which service      AWS shapes in and out        no AWS inside
               │            and operation                                         │
               │                                                             store.rs
@@ -157,6 +159,11 @@ admin.rs: /_ferrocloud/…   console/: the web console's files, served by the pr
   uploads in SQLite), `files.rs` (the bytes, written and read in pieces).
 - `queues/`: message queues. `records.rs`: queues and messages, delay,
   visibility, retention, FIFO groups, deduplication, dead-letter moves.
+- `secrets/`: named values with versions. `records.rs`: entries in
+  spaces (one per service), numbered versions, labels on one version at
+  a time, entries that go at a set time.
+- `json_input.rs`, `base64.rs`: JSON-protocol fields, tags and times;
+  binary values in JSON.
 - `s3/`: `buckets.rs`, `objects.rs`, `list.rs`, `multipart.rs`,
   `chunked.rs` (the aws-chunked framing the CLI and SDKs put around
   uploads), `inventory.rs`, `xml.rs`.
@@ -169,6 +176,11 @@ admin.rs: /_ferrocloud/…   console/: the web console's files, served by the pr
   `inventory.rs`, `xml.rs`.
 - `sts/`: caller identity and assumed-role credentials, made up but well
   formed.
+- `secretsmanager/`: `secrets.rs` (create, describe, list, update,
+  delete, restore, tags, policies), `values.rs` (values, versions,
+  stages), `password.rs`, `inventory.rs`.
+- `ssm/`: `parameters.rs` (put, get, by path, delete, describe),
+  `history.rs` (versions and labels), `tags.rs`, `inventory.rs`.
 
 ### Data
 
@@ -359,17 +371,16 @@ Each line is an issue here; the roadmap issue links them all.
 
 ### Done
 
-S3, SQS, IAM, STS.
+S3, SQS, IAM, STS; Secrets Manager and SSM Parameter Store (0.9.0).
 
 ### Phase 1: data
 
 - **DynamoDB**: tables, items, conditions, update expressions, queries
   and scans with filters, local and global secondary indexes, batch and
   transactions, TTL; **DynamoDB Streams**. A tables core.
-- **Secrets Manager**: secrets, versions and stages, rotation settings
-  kept. A secrets core.
-- **SSM Parameter Store**: parameters (String, StringList, SecureString),
-  paths, versions, labels. On the secrets core.
+- **Secrets Manager**: done in 0.9.0. Still to come: `RotateSecret`
+  calling the rotation Lambda, once Lambda exists.
+- **SSM Parameter Store**: done in 0.9.0, on the secrets core.
 - **KMS**: keys and aliases, encrypt/decrypt, data keys, sign/verify,
   with local keys. SDKs and other services call it.
 
