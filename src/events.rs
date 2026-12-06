@@ -1,6 +1,6 @@
 //! The record of requests: the last thousand are kept, each with its
 //! headers and the start of its bodies, and each new one is sent to
-//! whoever is listening (the app's request log).
+//! whoever is listening (the console's request log).
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};

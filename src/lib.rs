@@ -1,4 +1,4 @@
-//! ferrocloud: Ferrodock's local cloud emulator.
+//! ferrocloud: a local emulator of AWS's APIs.
 //!
 //! One HTTP server on one port. Each request is matched to a service the
 //! way AWS does (its headers say which), handled by that service, and
@@ -8,11 +8,13 @@
 //! - `route.rs`: works out which service and operation a request is for.
 //! - `protocol.rs`: what the AWS protocols share: errors, request IDs, XML.
 //! - `service.rs`: what a service is, and the list of those there are.
-//! - `admin.rs`: Ferrodock's own API under `/_ferrocloud/`.
+//! - `admin.rs`: ferrocloud's own API under `/_ferrocloud/`.
 //! - `console/`: the web console, served under `/_ferrocloud/console/`.
 //! - `events.rs`: the record of requests, kept and streamed live.
 //! - `capture.rs`: what the record keeps of each request, secrets masked.
 //! - `store.rs`: where data lives: a folder with a SQLite database.
+//! - `local.rs`: running it on a computer: its data folder, the browser,
+//!   and asking a running one things (`ferrocloud start`, `status`…).
 //! - `clock.rs`: timestamps in the formats the APIs use.
 //! - `md5.rs`: the hash S3's ETags and SQS's checksums are made of.
 //! - `query.rs`: the query protocol's form fields and XML replies.
@@ -26,6 +28,7 @@ pub mod clock;
 pub mod console;
 pub mod events;
 pub mod iam;
+pub mod local;
 pub mod md5;
 pub mod objects;
 pub mod protocol;

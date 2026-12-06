@@ -2,9 +2,9 @@
 //! comes back. The AWS CLI script covers the everyday commands; this
 //! covers the wire.
 
-use ferrodock_cloud::server::{App, serve};
-use ferrodock_cloud::service::Registry;
-use ferrodock_cloud::store::Store;
+use ferrocloud::server::{App, serve};
+use ferrocloud::service::Registry;
+use ferrocloud::store::Store;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 

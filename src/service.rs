@@ -46,7 +46,7 @@ pub trait Service: Send + Sync {
         &[]
     }
 
-    /// The operations it supports, for the docs and the app.
+    /// The operations it supports, for the docs and the console.
     fn operations(&self) -> &'static [&'static str];
 
     /// Sets up its tables. Called at start, and again after a reset.

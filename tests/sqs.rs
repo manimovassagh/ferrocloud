@@ -3,9 +3,9 @@
 
 use std::time::{Duration, Instant};
 
-use ferrodock_cloud::server::{App, serve};
-use ferrodock_cloud::service::Registry;
-use ferrodock_cloud::store::Store;
+use ferrocloud::server::{App, serve};
+use ferrocloud::service::Registry;
+use ferrocloud::store::Store;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};

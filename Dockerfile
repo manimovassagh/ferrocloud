@@ -2,7 +2,7 @@
 #
 # Built from a folder holding `ferrocloud-amd64` and `ferrocloud-arm64`,
 # the release builds for x86_64-unknown-linux-musl and
-# aarch64-unknown-linux-musl (see .github/workflows/cloud.yml).
+# aarch64-unknown-linux-musl (see .github/workflows/ci.yml).
 FROM scratch
 ARG TARGETARCH
 COPY ferrocloud-${TARGETARCH} /ferrocloud

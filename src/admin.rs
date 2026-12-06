@@ -1,7 +1,7 @@
-//! Ferrodock's own API under `/_ferrocloud/`: whether the emulator is up,
+//! ferrocloud's own API under `/_ferrocloud/`: whether the emulator is up,
 //! what it supports and holds, a reset, the live feed of requests, and
-//! the web console. The app's Cloud emulator page and the console read
-//! it; it isn't part of any cloud's API.
+//! the web console. The console and scripts read it; it isn't part of
+//! AWS's API.
 
 use std::sync::Arc;
 use std::time::Duration;

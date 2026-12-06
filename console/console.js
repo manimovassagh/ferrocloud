@@ -1,4 +1,4 @@
-// Built from crates/cloud/console/*.ts by 'npm run build': don't edit by hand.
+// Built from console/*.ts by 'npm run build': don't edit by hand.
 "use strict";
 (() => {
   // dom.ts

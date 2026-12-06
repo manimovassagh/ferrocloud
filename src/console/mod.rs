@@ -6,7 +6,7 @@
 //! - `assets.rs`: the page's files, built into the program.
 //! - `inventory.rs`: what every service holds, as JSON for the page.
 //!
-//! The page itself is in `crates/cloud/console/`: TypeScript, a file per
+//! The page itself is in `console/`: TypeScript, a file per
 //! job (`main.ts` lists them), bundled into the committed `console.js`
 //! by `npm run build` there; CI checks the bundle matches the sources.
 
