@@ -1,6 +1,6 @@
 ---
 name: console
-description: How ferrocloud's web console is built and designed - TypeScript today, moving to React with Cloudscape's components, the committed esbuild bundle, the Cloudscape-like look and where the licensing line is, the building blocks (dialog, form, table, menu), mockups first, and checking it in a browser. Use for any change under console/.
+description: How ferrocloud's web console is built and designed - React and TypeScript with Cloudscape's components, the committed esbuild bundle, the Cloudscape look and where the licensing line is, the shared pieces (DataTable, FormModal, confirmDanger, the drawer), mockups first, and checking it in a browser. Use for any change under console/.
 ---
 
 # The web console
@@ -8,67 +8,66 @@ description: How ferrocloud's web console is built and designed - TypeScript tod
 Served by ferrocloud at `/_ferrocloud/console/`. DESIGN.md's "The web
 console" has the what and why; this is the how.
 
-## Moving to React
+## How it's built
 
-Decided: the console moves to React and TypeScript with Cloudscape's own
-components (`@cloudscape-design/components`, `@cloudscape-design/global-styles`,
-Apache-2.0). Until that's done, the files below are the console. When
-doing the move:
+React and TypeScript with Cloudscape's own components
+(`@cloudscape-design/components`, `@cloudscape-design/collection-hooks`,
+`@cloudscape-design/global-styles`, Apache-2.0), bundled by esbuild into
+committed `console.js` and `console.css`. A page talks to the emulator
+with `fetch`: the admin API (`/_ferrocloud/...`) for what's there, and
+the real AWS APIs for what it does. There is no server-side rendering.
 
-- Use Cloudscape's components rather than hand-built ones: `AppLayout`,
-  `TopNavigation`, `SideNavigation`, `BreadcrumbGroup`, `Table` (with
-  `useCollection` for sorting, paging and filtering, and
-  `CollectionPreferences` for the ⚙ columns), `ButtonDropdown` for
-  Actions and Create, `Modal`, `Form`/`FormField`, `Tiles`, `Tabs`,
-  `Flashbar`.
-- Keep the routes (`#/s/s3/...`, `#/requests`), the admin API calls,
-  and the rule that actions go through the real AWS APIs.
-- Override Cloudscape's font with the system font stack, and check the
-  built CSS has no Amazon Ember. Our own logo and icons, never AWS's.
-- Bundle with esbuild into committed files (`console.js`, `console.css`),
-  minified, built into the program as now. Keep the bundle size in the
-  PR description.
-- Rebuild step 2's tables and menus (branch `console-step2`) with
-  `Table` and `ButtonDropdown` rather than porting `table.ts`/`menu.ts`.
-- Update `console/NOTICE` for the Cloudscape packages, and this skill.
+- Cloudscape's components rather than hand-built ones: `AppLayout`,
+  `TopNavigation`, `SideNavigation`, `BreadcrumbGroup`, `Table` (through
+  `DataTable` in `ui.tsx`), `ButtonDropdown` for Actions and Create,
+  `Modal` (through `FormModal` and `confirmDanger`), `Form`/`FormField`,
+  `Tiles`, `Tabs`, `SegmentedControl`, `Flashbar`, `HelpPanel` for the
+  drawer.
+- Cloudscape's font is replaced by the system font stack with
+  `applyTheme` in `main.tsx`, and `index-base.css` brings no font files:
+  check the built CSS has no Amazon Ember. Our own logo and icons.
+- Graphs are our own SVG (`graphs.tsx`), not Cloudscape's charts.
 
 ## Files
 
-TypeScript in `console/`, one file per job, listed in `main.ts`'s note:
+Flat in `console/`, one file per page or job, listed in `main.tsx`'s note:
 
 | File | Job |
 | --- | --- |
-| `main.ts` | Start, routing by `#`, keeping data fresh |
+| `main.tsx` | Start: the theme, the services' pages, routing to a page |
+| `state.ts` | What's known (health, inventory, requests), polled; `useConsole()` to read it |
 | `types.ts` | The admin API's shapes; `Browser` (a service's own pages) |
-| `dom.ts` | `h()` to build elements, `fill()`, `$()` |
-| `state.ts` | What's known, and fetching |
-| `catalog.ts` | How services look: tiles, icons (our own), categories |
-| `frame.ts` | The frame: top bar, navigation (a service's own with `Browser.nav`), breadcrumbs, `container()` panels, notices, drawer, `table()` (with checkbox selection; `keep` keeps choices that are only filtered out) |
-| `dialog.ts`, `form.ts` | Dialogs in the page, `confirmDanger` (type a word to confirm); form fields |
-| `table.ts`, `menu.ts` | On the `console-step2` branch only: sortable tables with chosen columns; drop-down menus |
-| `home.ts`, `service.ts`, `requests.ts` | Console Home, a service's page, the request log |
-| `s3.ts`, `sqs.ts` | Those services' own pages |
-| `dynamodb.ts` | DynamoDB's pages: tables, Create table, a table's tabs |
-| `items.ts` | A table's items: scan and query, the item editor (form and JSON) |
-| `monitoring.ts` | The Monitoring tab: CloudWatch graphs, the resource's alarms |
-| `graphs.ts` | Graphs in SVG, sparklines, time ranges, reading `GetMetricData` and `ListMetrics` |
-| `alarms.ts` | Create or edit an alarm, set its state, CloudWatch's Alarms page |
-| `cloudwatch.ts`, `metrics.ts`, `dashboards.ts` | CloudWatch's pages: Overview, Metrics, Dashboards |
-| `rds.ts`, `databases.ts`, `database.ts` | RDS's pages: Dashboard, Snapshots, groups; the databases list, Create database and the actions; one database's page and tabs |
-| `aws.ts` | Calls to a service's JSON API (`x-amz-target`) or query API (`query`, form in and XML out, read with `field` and `items`), for pages that change things |
+| `format.ts` | Numbers, bytes, times; `copy()` to the clipboard |
+| `catalog.tsx` | How services look: tiles, icons (our own), categories |
+| `frame.tsx` | The frame: routing by `#`, top bar, pins, side navigation (a service's own with `Browser.nav`), breadcrumbs, notices, the drawer and dialogs (`openDrawer`, `openModal`) |
+| `ui.tsx` | Shared pieces: `PageHeader`, `Empty`, `Facts`, `Copyable`, `Code`, `FormModal`, `confirmDanger` (type a word to confirm), `DataTable` (filter, sort, pages, ⚙ columns, selection), `useEvery` |
+| `home.tsx`, `service.tsx`, `requests.tsx` | Console Home, a service's listing, the request log |
+| `s3.tsx`, `sqs.tsx` | Those services' own pages |
+| `dynamodb.tsx` | DynamoDB's pages: tables, Create table, a table's tabs, `Tags` |
+| `items.tsx` | A table's items: scan and query, the item editor (form and JSON) |
+| `monitoring.tsx` | The Monitoring tab: CloudWatch graphs, the resource's alarms |
+| `graphs.tsx` | Graphs in SVG, sparklines, time ranges, reading `GetMetricData` and `ListMetrics` |
+| `alarms.tsx` | Create or edit an alarm, set its state, CloudWatch's Alarms page |
+| `cloudwatch.tsx`, `metrics.tsx`, `dashboards.tsx` | CloudWatch's pages: Overview, Metrics, Dashboards |
+| `rds.tsx`, `databases.tsx`, `database.tsx` | RDS's pages: Dashboard, Snapshots, groups; the databases list, Create database and the actions; one database's page and tabs |
+| `aws.ts` | Calls to a service's JSON API (`x-amz-target`) or query API (`query`, form in and XML out, read with `field` and `items`) |
+| `style.css` | What's ours on top of Cloudscape: tiles, pins, Home's panels, graphs, a few layouts |
 
 Rules:
 
-- No framework, no runtime dependencies. esbuild and TypeScript are the
-  only dev dependencies.
+- Runtime dependencies are React and Cloudscape's packages only; add
+  another only with a reason, and list it in `console/NOTICE`.
+- Pages draw from state: read the inventory with `useConsole()`, keep
+  what the page loads in `useState`, and never touch the DOM by hand.
 - Everything a page does goes through the real AWS APIs (signed with
   dummy credentials), so it shows in the request log; reads that AWS has
   no way to do without side effects use `/_ferrocloud/browse/...`.
-- Never the browser's `prompt`, `confirm` or `alert`: use `dialog.ts`.
-  What can't be undone asks for a typed word (the resource's name,
-  `purge`, `permanently delete`).
-- Tables use `table()` in `frame.ts` (or `table.ts` once step 2 lands); don't hand-build one.
-- `localStorage` only for per-browser conveniences, always in try/catch.
+- Never the browser's `prompt`, `confirm` or `alert`: use `FormModal` or
+  `confirmDanger`. What can't be undone asks for a typed word (the
+  resource's name, `purge`, `delete me`).
+- Tables use `DataTable`; don't build one from `Table` by hand.
+- `localStorage` only for per-browser conveniences (a table's columns
+  and page size), always in try/catch.
 
 ## Building
 
@@ -76,12 +75,13 @@ Rules:
 cd console
 npm ci
 npm run check   # tsc, types only
-npm run build   # esbuild → console.js
+npm run build   # esbuild → console.js and console.css
 ```
 
-Commit `console.js` with the `.ts` change. CI fails when it's stale.
-The Rust program builds the files in with `include_str!`, so rebuild
-ferrocloud to see a change.
+Commit `console.js` and `console.css` with the source change. CI fails
+when they're stale. The Rust program builds the files in with
+`include_str!`, so rebuild ferrocloud to see a change; or serve
+`console/` in front of a running ferrocloud while working.
 
 ## The look
 
@@ -100,8 +100,8 @@ that isn't ours (also in `console/NOTICE`):
   system font stack), anything that could pass for an AWS sign-in or
   account page. The console is ferrocloud, says it's an emulator of
   AWS's APIs, and uses its own name, logo and icons.
-- Light and dark, from the system, with the colours as CSS variables on
-  `:root`.
+- Light and dark, from the system: Cloudscape's `applyMode`, and our
+  colours as CSS variables on `:root` and `.awsui-dark-mode`.
 
 ## Working on a screen
 

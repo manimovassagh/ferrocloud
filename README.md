@@ -116,7 +116,10 @@ it. Pass `--endpoint-url` to version 1 of the CLI: it ignores
 ## The web console
 
 At `http://localhost:4566/_ferrocloud/console/`: what each service holds,
-and every request it answered with its headers and bodies, live.
+and every request it answered with its headers and bodies, live. It's
+built with React and Cloudscape's components, so every table filters,
+sorts by any column, pages, and lets you choose its columns and page
+size (remembered in your browser), in light and dark.
 
 ![Console Home](docs/console-home.png)
 
@@ -220,15 +223,16 @@ cargo build --release      # target/release/ferrocloud
 cargo test
 ```
 
-The console is TypeScript in [`console/`](console), bundled into
-`console/console.js`. The bundle is committed, so building ferrocloud
+The console is React and TypeScript in [`console/`](console), with
+Cloudscape's components, bundled into `console/console.js` and
+`console/console.css`. The bundle is committed, so building ferrocloud
 needs no Node. After changing the console:
 
 ```bash
 cd console
 npm ci
 npm run check   # types
-npm run build   # console.js
+npm run build   # console.js and console.css
 ```
 
 ferrocloud grew inside [Ferrodock](https://github.com/manimovassagh/Ferrodock),
@@ -237,6 +241,6 @@ history.
 
 ## Licence
 
-MIT. The console follows the patterns of Cloudscape (Apache-2.0); see
-[`console/NOTICE`](console/NOTICE). ferrocloud is an emulator of AWS's
+MIT. The console is built with Cloudscape's components (Apache-2.0)
+and React (MIT); see [`console/NOTICE`](console/NOTICE). ferrocloud is an emulator of AWS's
 APIs and is not affiliated with Amazon Web Services.

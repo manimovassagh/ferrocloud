@@ -1,50 +1,7 @@
-// Building the page, and small helpers for showing values. Everything is
-// built with textContent, never as HTML: names come from whoever called
-// the APIs.
+// Small helpers for showing values: sizes, times, durations, request
+// bodies laid out, and which tool sent a request.
 
 import type { Captured } from "./types";
-
-export type Child = Node | string | number | null | undefined | false | Child[];
-
-type Attributes = Record<string, string | number | boolean | null | undefined | EventListener>;
-
-/** An element with attributes (`on…` ones as listeners) and children. */
-export function h<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  attributes?: Attributes | null,
-  ...children: Child[]
-): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  for (const [key, value] of Object.entries(attributes ?? {})) {
-    if (value == null || value === false) continue;
-    if (key.startsWith("on") && typeof value === "function") el.addEventListener(key.slice(2), value);
-    else if (key === "class") el.className = String(value);
-    else el.setAttribute(key, value === true ? "" : String(value));
-  }
-  append(el, children);
-  return el;
-}
-
-/** Appends children, arrays flattened and empty ones skipped. */
-export function append(el: Element, children: Child[]): void {
-  for (const child of children) {
-    if (child == null || child === false) continue;
-    if (Array.isArray(child)) append(el, child);
-    else el.append(child instanceof Node ? child : document.createTextNode(String(child)));
-  }
-}
-
-/** Replaces an element's children, arrays flattened. */
-export function fill(el: Element, ...children: Child[]): void {
-  el.replaceChildren();
-  append(el, children);
-}
-
-export function $(id: string): HTMLElement {
-  const el = document.getElementById(id);
-  if (!el) throw new Error(`no #${id} on the page`);
-  return el;
-}
 
 export function plural(n: number, word: string): string {
   return `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
@@ -77,20 +34,20 @@ export function duration(ms: number): string {
   return `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
-/** Copies `text`, and says so on `button` for a moment. */
-export async function copy(text: string, button: HTMLElement): Promise<void> {
+/** Copies `text` to the clipboard. */
+export async function copy(text: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(text);
   } catch {
     // Without the clipboard API (a page not on localhost, say): the old way.
-    const area = h("textarea", { style: "position:fixed;opacity:0" }, text);
+    const area = document.createElement("textarea");
+    area.style.cssText = "position:fixed;opacity:0";
+    area.value = text;
     document.body.append(area);
     area.select();
     document.execCommand("copy");
     area.remove();
   }
-  button.classList.add("done");
-  setTimeout(() => button.classList.remove("done"), 1400);
 }
 
 /** A record with the JSON kept in its text fields opened up. */

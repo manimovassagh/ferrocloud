@@ -1,15 +1,38 @@
 ferrocloud console
 
-The console's look (colours, spacing, type, and the patterns of its
-dialogs, forms, tables and pages) follows Cloudscape Design System,
-AWS's open-source design system:
+The console is built with React and Cloudscape Design System, AWS's
+open-source design system, and bundled into console.js and console.css
+(which keep the packages' licence comments at their end):
 
   Cloudscape Design System
+  (@cloudscape-design/components, collection-hooks, component-toolkit,
+  global-styles, theming-runtime, test-utils-core)
   Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
   Licensed under the Apache License, Version 2.0
   https://github.com/cloudscape-design/components
   https://www.apache.org/licenses/LICENSE-2.0
 
-No Cloudscape code is included: the console is written in its own
-TypeScript and CSS, after Cloudscape's published patterns and tokens.
-The console uses ferrocloud's own name, logo and icons, not AWS's.
+  React and react-dom, scheduler, prop-types, react-is
+  Copyright (c) Meta Platforms, Inc. and affiliates.
+  MIT License, https://github.com/facebook/react
+
+What Cloudscape's components bring in, each under its own licence:
+
+  Apache-2.0    @material/material-color-utilities (Copyright Google LLC)
+  BSD-3-Clause  d3-path, d3-shape (Copyright Mike Bostock);
+                intl-messageformat (Copyright Yahoo! Inc.);
+                react-transition-group (Copyright React Community);
+                ace-builds (Copyright Ajax.org B.V.), when a code editor
+                is used
+  MIT           @babel/runtime, @dnd-kit/*, @formatjs/*, clsx,
+                css-selector-tokenizer, css.escape, cssesc, date-fns,
+                decimal.js, dom-helpers, fastparse, js-tokens,
+                loose-envify, mnth, object-assign, weekstart
+  0BSD          tslib
+
+The full list, with versions, is console/package-lock.json.
+
+What's ours: the console's pages, its graphs (our own SVG), its look on
+top of Cloudscape's components (style.css), and ferrocloud's own name,
+logo and service tiles. Never AWS's logo, AWS's service icons or the
+Amazon Ember typeface: the console uses the system font stack.

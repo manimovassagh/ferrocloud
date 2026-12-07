@@ -3,7 +3,7 @@
   "private": true,
   "description": "The ferrocloud web console: React with Cloudscape's components. The sources here are bundled into console.js and console.css, which are committed so building the emulator needs no Node.",
   "scripts": {
-    "build": "esbuild main.tsx --bundle --minify --format=iife --target=es2022 --charset=utf8 --jsx=automatic --legal-comments=none --define:process.env.NODE_ENV=\\\"production\\\" --banner:js=\"// Built from console/*.ts(x) by 'npm run build': don't edit by hand.\" --banner:css=\"/* Built from console/*.ts(x) and style.css by 'npm run build': don't edit by hand. */\" --outfile=console.js",
+    "build": "esbuild main.tsx --bundle --minify --format=iife --target=es2022 --charset=utf8 --jsx=automatic --legal-comments=eof --define:process.env.NODE_ENV=\\\"production\\\" --banner:js=\"// Built from console/*.ts(x) by 'npm run build': don't edit by hand.\" --banner:css=\"/* Built from console/*.ts(x) and style.css by 'npm run build': don't edit by hand. */\" --outfile=console.js",
     "check": "tsc --noEmit"
   },
   "dependencies": {

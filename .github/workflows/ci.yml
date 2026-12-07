@@ -57,9 +57,10 @@ jobs:
           grep -qx "version = \"$version\"" Cargo.toml \
             || { echo "::error file=Cargo.toml::Cargo.toml's version isn't VERSION's $version"; exit 1; }
 
-  # The web console is TypeScript, bundled into console.js, which is
-  # committed so building ferrocloud needs no Node. This checks the types,
-  # and that the committed bundle is the one its sources make.
+  # The web console is React and TypeScript, bundled into console.js and
+  # console.css, which are committed so building ferrocloud needs no Node.
+  # This checks the types, and that the committed bundle is the one its
+  # sources make.
   console:
     name: Console
     runs-on: ubuntu-24.04
@@ -76,10 +77,10 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run build
-      - name: The committed console.js matches its sources
+      - name: The committed bundle matches its sources
         run: |
-          if ! git diff --exit-code -- console.js; then
-            echo "::error file=console/console.js::console.js is out of date: run 'npm run build' in console/ and commit it."
+          if ! git diff --exit-code -- console.js console.css; then
+            echo "::error file=console/console.js::console.js or console.css is out of date: run 'npm run build' in console/ and commit both."
             exit 1
           fi
 

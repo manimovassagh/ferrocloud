@@ -3,7 +3,6 @@
 // services there are; this only says how they look. A service missing
 // here still shows, under Other services.
 
-import { h } from "./dom";
 import type { ServiceInventory } from "./types";
 
 // The categories, in order, each with the gradient of its tiles.
@@ -86,32 +85,27 @@ const ICONS: Record<string, string> = {
   trash: "M5 7h14M10 7V4h4v3m-7 0 1 13h8l1-13",
 };
 
-// An icon as an inline SVG element, in the current text colour.
-export function icon(name: string, size = 18): SVGSVGElement {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("width", String(size));
-  svg.setAttribute("height", String(size));
-  svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("class", "icon");
-  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  path.setAttribute("d", ICONS[name] || ICONS.cube);
-  svg.append(path);
-  return svg;
-}
-
-// An icon on a tile of a category's gradient.
-export function tileOf(glyph: string, gradient: string, size: number): HTMLElement {
-  return h(
-    "span",
-    { class: "tile", style: `background:${gradient};width:${size}px;height:${size}px` },
-    icon(glyph, Math.round(size * 0.56)),
+/** An icon, in the current text colour. */
+export function Icon({ name, size = 18 }: { name: string; size?: number }) {
+  return (
+    <svg className="icon" viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
+      <path d={ICONS[name] || ICONS.cube} />
+    </svg>
   );
 }
 
-// A service's icon on its category's tile.
-export function serviceTile(name: string, size = 40): HTMLElement {
-  return tileOf(look(name).icon, category(name).tile, size);
+/** An icon on a tile of a category's gradient. */
+export function Tile({ glyph, gradient, size }: { glyph: string; gradient: string; size: number }) {
+  return (
+    <span className="tile" style={{ background: gradient, width: size, height: size }}>
+      <Icon name={glyph} size={Math.round(size * 0.56)} />
+    </span>
+  );
+}
+
+/** A service's icon on its category's tile. */
+export function ServiceTile({ name, size = 40 }: { name: string; size?: number }) {
+  return <Tile glyph={look(name).icon} gradient={category(name).tile} size={size} />;
 }
 
 /** Services in the catalogue's order: storage first, security last. */
