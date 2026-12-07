@@ -97,7 +97,7 @@ why.
 
 ## Where it stands
 
-Version 0.11.0: eight services, and DynamoDB's own pages in the console. The console's tables (step 2) are to be
+Version 0.13.0: nine services, RDS's databases real servers in containers, and DynamoDB's and CloudWatch's own pages in the console. The console's tables (step 2) are to be
 built in React (see the roadmap).
 
 | Service | What works |
@@ -109,7 +109,8 @@ built in React (see the roadmap).
 | Secrets Manager | Secrets with string or binary values, versions with `AWSCURRENT`/`AWSPREVIOUS` and custom stages, idempotent `ClientRequestToken`, by name, ARN or partial ARN; delete with a recovery window or at once, restore; filters, tags, batch get, random passwords. Resource policies and KMS keys kept. 18 operations |
 | SSM Parameter Store | `String`, `StringList` and `SecureString` parameters; versions, history, labels and selectors (`name:3`, `name:label`); paths, recursive, paged by ten; filters, tags. A `SecureString` read without decryption is opaque. KMS keys, tiers and policies kept. 13 operations |
 | DynamoDB | Tables with a partition key and an optional sort key; items with every type, exact decimal numbers; conditions, update expressions (`SET`, `REMOVE`, `ADD`, `DELETE`, `if_not_exists`, `list_append`), projections, and the older `Expected`/`KeyConditions`/`AttributeUpdates` forms; queries and scans with filters, paging (`Limit`, 1 MB pages) and parallel segments; global and local secondary indexes with their projections; batches; transactions that happen whole or not at all, with `CancellationReasons`; TTL; tags. Capacity, streams, encryption and point-in-time recovery settings are kept. 24 operations |
-| CloudWatch | `PutMetricData` (values, value lists, statistic sets), `GetMetricStatistics`, `GetMetricData` with percentiles and metric math, `ListMetrics`; metric alarms evaluated for real (datapoints to alarm, missing data treated four ways, `SetAlarmState`), their history, tags; dashboards. ferrocloud's own metrics: requests, errors and latency per service and operation, `AWS/S3`, `AWS/SQS`, `AWS/DynamoDB`. In RPC v2 CBOR, JSON 1.0 and the query protocol. 19 operations |
+| CloudWatch | `PutMetricData` (values, value lists, statistic sets), `GetMetricStatistics`, `GetMetricData` with percentiles and metric math, `ListMetrics`; metric alarms evaluated for real (datapoints to alarm, missing data treated four ways, `SetAlarmState`), their history, tags; dashboards. ferrocloud's own metrics: requests, errors and latency per service and operation, `AWS/S3`, `AWS/SQS`, `AWS/DynamoDB`, `AWS/RDS`. In RPC v2 CBOR, JSON 1.0 and the query protocol. 19 operations |
+| RDS | DB instances as real PostgreSQL, MySQL and MariaDB servers in containers: create, describe, modify, stop, start, reboot, delete with a final snapshot; snapshots that copy the data volume, restore from them; master passwords managed in Secrets Manager; subnet and parameter groups (kept), tags, engine versions. Clusters (Aurora), read replicas and proxies aren't here. 25 operations |
 
 The account is always `000000000000`; the region is whatever a request
 is signed for, `us-east-1` when it names none.
@@ -180,6 +181,18 @@ admin.rs: /_ferrocloud/…   console/: the web console's files, served by the pr
   from requests and, through `Service::gauges`, every minute. A ticker
   in `server.rs` runs every 10 seconds: gauges, forgetting old points,
   and each service's `tick` (CloudWatch's alarms).
+- `engine/`: a client for Docker's Engine API (below), over a Unix
+  socket, a Windows named pipe or TCP. `http.rs` (one request per
+  connection, its errors, the multiplexed output of `exec` and logs),
+  `containers.rs`, `images.rs`, `volumes.rs`, `networks.rs`, `tar.rs`
+  (files put into a container).
+- `databases/`: database servers in containers, with no AWS in them.
+  `records.rs` (servers and snapshots in SQLite), `engines.rs`
+  (PostgreSQL, MySQL and MariaDB: images, versions, settings, health
+  checks, the commands that read their numbers), `runner.rs` (the worker
+  that brings containers in line with the records), `steps.rs` (each
+  status's step: pull, create, wait until ready, renew, modify, delete,
+  take a snapshot; and the regular check).
 - `json_input.rs`, `base64.rs`: JSON-protocol fields, tags and times;
   binary values in JSON.
 - `s3/`: `buckets.rs`, `objects.rs`, `list.rs`, `multipart.rs`,
@@ -209,6 +222,45 @@ admin.rs: /_ferrocloud/…   console/: the web console's files, served by the pr
   replies written back), `metrics.rs`, `math.rs` (metric math),
   `alarms.rs` (evaluated every tick and before they're described),
   `dashboards.rs`, `records.rs`, `inventory.rs`.
+- `rds/`: the query protocol over the databases core. `instances.rs`,
+  `snapshots.rs`, `groups.rs` (subnet and parameter groups), `tags.rs`,
+  `versions.rs`, `checks.rs` (identifiers, users, passwords as RDS checks
+  them), `records.rs` (groups, tags), `xml.rs`, `inventory.rs`.
+
+### Containers
+
+RDS (and later Lambda, ECS, ElastiCache) runs real things in
+containers. How (issue #17):
+
+- **Docker's Engine API, spoken directly** with hyper's client: no
+  `docker` program in the image, no Docker SDK. Any engine that speaks
+  the API works: Docker, Podman, Colima, Rancher Desktop, Ferrodock.
+  Found from `DOCKER_HOST`, else the usual sockets; in a container, the
+  socket is mounted. Without one, the operations that need it say so
+  with `ContainerEngineUnavailable` and how to mount it; the rest of
+  ferrocloud works as before.
+- **Labels make the records the truth.** Everything made carries
+  `ferrocloud=1`, the service, the resource and the owner (the store's
+  folder, so two ferrocloud instances on one engine leave each other
+  alone). A worker checks every 30 seconds, and after a reset, that
+  every labelled container and volume still has its record, and removes
+  those that don't.
+- **Requests change records; a worker does the slow part.**
+  `Service::run` gives a future the server spawns. A request writes the
+  record in its first status (`creating`) and wakes the worker, which
+  pulls the image, creates the volume and container, and waits for the
+  engine's health check before `available`. Status moves are
+  compare-and-set, so a delete during a create wins.
+- **The data is a volume per database**; a container is recreated from
+  it on start, reboot, a port change, or when it's gone (after a restart
+  of the computer). Snapshots copy the volume into another (the server
+  paused for the copy) and restores copy it back.
+- **Reachable two ways**: a port published on the computer (the
+  endpoint), and the name on the `ferrocloud` network for other
+  containers.
+- **The version asked for is real**: a major version runs the official
+  image's current release, and the endpoint reports what the server
+  says it is.
 
 ### Data
 
@@ -343,7 +395,10 @@ console as built are in `docs/`.
 
 - `cargo test`: unit tests inside the modules, and `tests/` (`server.rs`
   starts the program on a free port and talks HTTP to it; `s3.rs`,
-  `sqs.rs` per service).
+  `sqs.rs`, `rds.rs` per service; `engine.rs` runs a container through
+  the engine, and passes when there's none).
+- `tests/aws-cli.sh` makes a real PostgreSQL server through RDS and signs
+  in with `psql`; CI mounts the runner's Docker socket into the image.
 - `tests/aws-cli.sh`: the real AWS CLI against a running instance; CI
   runs it against the built image, on amd64 and arm64. Each service adds
   its everyday commands, and the errors it should give.
@@ -425,7 +480,8 @@ Each line is an issue here; the roadmap issue links them all.
 ### Done
 
 S3, SQS, IAM, STS; Secrets Manager and SSM Parameter Store (0.9.0);
-DynamoDB and CloudWatch (0.10.0).
+DynamoDB and CloudWatch (0.10.0); CloudWatch's console pages (0.12.0);
+the container engine and RDS (0.13.0).
 
 ### Phase 1: data
 
@@ -458,10 +514,8 @@ DynamoDB and CloudWatch (0.10.0).
 
 ### Phase 3: compute
 
-- **Container engine access**: the decision and the code for how
-  ferrocloud starts containers (the Docker API through a mounted socket,
-  or any Docker-compatible engine, Ferrodock's included). Phase 3 all
-  builds on it.
+- **Container engine access**: done in 0.13.0 (see "Containers").
+  Phase 3 all builds on it.
 - **Lambda**: functions from zip or image, in the official runtime
   images, run as containers kept warm; invoke (sync, async, with
   retries and destinations), versions, aliases, environment, layers,
@@ -485,8 +539,10 @@ DynamoDB and CloudWatch (0.10.0).
 
 ### Phase 4: more of what apps use
 
-- **RDS** and **ElastiCache**: real Postgres, MySQL and Redis containers
-  behind the API.
+- **RDS**: done in 0.13.0, PostgreSQL, MySQL and MariaDB. Still to
+  come: its console pages (mockups 13 to 18), parameter groups applied
+  to the servers, read replicas, Aurora clusters.
+- **ElastiCache**: real Redis (Valkey) containers behind the API.
 - **Route 53**: hosted zones and records, answered by a small DNS
   server for containers.
 - **ACM**: certificates issued by a local authority, used by the ALB

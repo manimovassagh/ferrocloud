@@ -234,3 +234,37 @@ const OPERATIONS: &[&str] = &[
     "UpdateSecretVersionStage",
     "ValidateResourcePolicy",
 ];
+
+/// A secret another service keeps its own value in (RDS a database's
+/// password, when asked to manage it): made, or given a new current value
+/// when it's there. Gives back its ARN.
+pub fn keep_for_service(
+    store: &Store,
+    region: &str,
+    name: &str,
+    description: &str,
+    value: &str,
+) -> Result<String, String> {
+    let ctx = Ctx {
+        store,
+        now: clock::now_millis(),
+        region: region.to_owned(),
+    };
+    let entry = match records::find(store, SPACE, name, ctx.now).map_err(|e| format!("{e:?}"))? {
+        Some(entry) => entry,
+        None => {
+            let details =
+                json!({ "arn": ctx.new_arn(name), "description": description, "tags": {} });
+            records::create(store, SPACE, name, &details, ctx.now).map_err(|e| format!("{e:?}"))?
+        }
+    };
+    values::add(
+        &ctx,
+        &entry,
+        crate::secrets::records::Secret::Text(value.to_owned()),
+        None,
+        vec![CURRENT.to_owned()],
+    )
+    .map_err(|e| e.message)?;
+    Ok(entry.details["arn"].as_str().unwrap_or_default().to_owned())
+}

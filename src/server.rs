@@ -33,7 +33,7 @@ const MAX_BODY: usize = 64 * 1024 * 1024;
 /// Everything a request needs: the services, the data, the record.
 pub struct App {
     pub registry: Registry,
-    pub store: Store,
+    pub store: Arc<Store>,
     pub events: Events,
     /// When this emulator started, in milliseconds since 1970.
     pub started: u64,
@@ -44,7 +44,7 @@ impl App {
         registry.init(&store)?;
         Ok(Arc::new(Self {
             registry,
-            store,
+            store: Arc::new(store),
             events: Events::default(),
             started: clock::now_millis(),
         }))
@@ -153,11 +153,20 @@ impl hyper::body::Body for Body {
 pub async fn serve(listener: TcpListener, app: Arc<App>, stop: impl Future<Output = ()>) {
     let mut stop = std::pin::pin!(stop);
     let ticker = tokio::spawn(tick(app.clone()));
+    // Each service's own work, for as long as this serves.
+    let workers: Vec<_> = app
+        .registry
+        .services()
+        .iter()
+        .filter_map(|s| s.run(app.store.clone()))
+        .map(tokio::spawn)
+        .collect();
     loop {
         let accepted = tokio::select! {
             accepted = listener.accept() => accepted,
             () = &mut stop => {
                 ticker.abort();
+                workers.iter().for_each(tokio::task::JoinHandle::abort);
                 return;
             }
         };

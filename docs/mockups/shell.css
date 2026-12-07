@@ -184,3 +184,4 @@ tr.sel td:first-child { box-shadow: inset 2px 0 0 var(--link); }
 
 /* Room under the page for the caption */
 .content { padding-bottom: 72px; }
+.status.muted { color: var(--muted); }

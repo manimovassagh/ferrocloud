@@ -21,6 +21,9 @@ ICONS = {
     "ext": "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",
     "table": "M4 5h16v14H4zM4 10h16M4 15h16M10 5v14",
     "chart": "M4 4v16h16M7 15l4-5 3 3 5-6",
+    "db": "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3v12c0 1.7-3.6 3-8 3s-8-1.3-8-3zm0 0c0 1.7 3.6 3 8 3s8-1.3 8-3M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
+    "term": "M4 5h16v14H4zM7 9l3 3-3 3m5 0h5",
+    "camera": "M4 8h4l2-3h4l2 3h4v11H4zM12 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
     "bell": "M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0",
 }
 
@@ -465,6 +468,192 @@ def monitoring(dark=False):
     return frame("A table's Monitoring tab: requests, errors, latency, capacity, alarms", DDB_SIDE, content, dark=dark)
 
 
+PURPLE = "linear-gradient(135deg,#3b48cc,#8c6cff)"
+
+RDS_SIDE = f"""<h3>{tile('db', PURPLE, 24)} RDS</h3>
+<a>Dashboard</a><a class="on">Databases</a><a>Snapshots</a><a>Subnet groups</a><a>Parameter groups</a>
+<hr><div class="group">Emulator</div><a>Requests to RDS</a><a>Containers {icon('term', 13)}</a>"""
+
+
+def rds_crumbs(*parts):
+    return ddb_crumbs('RDS', *parts)
+
+
+def databases(dark=False):
+    rows = [
+        ("app-db", "ok", "Available", "PostgreSQL 17.6", "db.t4g.micro", "localhost:54321", "20 GiB", "3", "4%", True),
+        ("orders-mysql", "ok", "Available", "MySQL 8.4.6", "db.t4g.small", "localhost:54322", "20 GiB", "1", "2%", False),
+        ("legacy", "info", "Creating", "MariaDB 11.4.8", "db.t4g.micro", "-", "20 GiB", "-", "-", False),
+        ("reports", "muted", "Stopped", "PostgreSQL 16.10", "db.m7g.large", "-", "100 GiB", "-", "-", False),
+    ]
+    def state(kind, text):
+        mark = {"ok": icon('check', 14), "info": "◐", "muted": "○"}[kind]
+        return f'<span class="status {kind}">{mark} {text}</span>'
+    trs = "".join(f"""<tr class="{'sel' if sel else ''}"><td><span class="radio {'on' if sel else ''}"></span></td>
+<td><a>{n}</a></td><td>{state(k, st)}</td><td>{e}</td><td class="mono">{c}</td><td class="mono">{ep}</td><td>{sz}</td><td>{conn}</td><td>{cpu}</td></tr>"""
+        for n, k, st, e, c, ep, sz, conn, cpu, sel in rows)
+    content = f"""
+<div class="flash ok">{icon('check')} Created database "app-db". PostgreSQL 17 is running and takes connections on localhost:54321. <a style="color:#fff;text-decoration:underline">View connection details</a><span class="x">{icon('x')}</span></div>
+{rds_crumbs('Databases')}
+<section class="container" style="position:relative">
+  <header>
+    <div><h2>Databases <span class="count">(4)</span> <span class="info">Info</span></h2>
+    <p>Each one is a real database server running in a container, on this computer.</p></div>
+    <div class="actions">
+      <span class="icon-btn">{icon('refresh')}</span>
+      <span class="btn normal">Actions <span class="caret">▾</span></span>
+      <span class="btn normal">Delete</span>
+      <span class="btn primary">Create database</span>
+    </div>
+  </header>
+  <div class="toolbar">
+    <span class="filter">{icon('search')} Find databases</span>
+    <span class="pager">‹ <span class="cur">1</span> ›<span class="gear">{icon('gear', 18)}</span></span>
+  </div>
+  <table>
+    <thead><tr><th style="width:40px"></th><th>DB identifier <span class="sort">▲</span></th><th>Status</th><th>Engine</th><th>Class</th><th>Endpoint</th><th>Storage</th><th>Connections</th><th>CPU</th></tr></thead>
+    <tbody>{trs}</tbody>
+  </table>
+  <div class="menu" style="right:150px;top:62px"><div>Connect</div><div>Stop temporarily</div><div>Reboot</div><div>Take snapshot</div><div>Modify</div><div>Copy endpoint</div><hr><div class="hl" style="color:var(--bad)">Delete</div></div>
+</section>"""
+    return frame("RDS databases: real Postgres, MySQL and MariaDB servers, with Actions and Create database", RDS_SIDE, content, dark=dark)
+
+
+def create_database():
+    engines = [("PostgreSQL", "postgres", True), ("MySQL", "mysql", False), ("MariaDB", "mariadb", False)]
+    tiles = "".join(f"""<div class="tile-choice {'on' if on else ''}"><span class="radio {'on' if on else ''}"></span><div><b>{n}</b><small>The official <span class="mono">{img}</span> image</small></div></div>""" for n, img, on in engines)
+    content = f"""
+{rds_crumbs('Databases', 'Create database')}
+<div class="page-head"><div><h1>Create database <span class="info">Info</span></h1><p>A real database server starts in a container. The first time, its image is downloaded.</p></div></div>
+<section class="container">
+  <header><div><h2>Engine options</h2></div></header>
+  <div class="body">
+    <div class="tiles" style="grid-template-columns:repeat(3,1fr)">{tiles}</div>
+    <div class="field" style="margin:16px 0 0"><label>Engine version</label><div class="input select half">PostgreSQL 17 (17.6) <span class="muted">▾</span></div>
+      <div class="constraint">Runs the image <span class="mono">postgres:17-alpine</span>.</div></div>
+  </div>
+</section>
+<section class="container">
+  <header><div><h2>Settings</h2></div></header>
+  <div class="body">
+    <div class="field"><label>DB instance identifier</label><div class="input focus half">app-db</div>
+      <div class="constraint">1 to 63 letters, numbers or hyphens; starts with a letter. Unique in this region.</div></div>
+    <div class="field"><label>Master username</label><div class="input half">app</div></div>
+    <div class="field"><label>Credentials management</label>
+      <div class="tiles">
+        <div class="tile-choice"><span class="radio"></span><div><b>Managed in Secrets Manager</b><small>A random password, kept as a secret you can read with <span class="mono">get-secret-value</span>.</small></div></div>
+        <div class="tile-choice on"><span class="radio on"></span><div><b>Self managed</b><small>Type a password, or have one made.</small></div></div>
+      </div></div>
+    <div class="field"><label>Master password</label><div class="input half">••••••••••••</div><div class="constraint">At least 8 characters. Not / ' " or @.</div></div>
+    <div class="field" style="margin:0"><label>Initial database name <span class="muted" style="font-weight:400">- optional</span></label><div class="input half">app</div></div>
+  </div>
+</section>
+<section class="container">
+  <header><div><h2>Instance and storage</h2><p>Kept as given and shown as on AWS; they don't limit the container.</p></div></header>
+  <div class="body" style="display:grid;grid-template-columns:1fr 1fr;gap:0 24px">
+    <div class="field" style="margin:0"><label>DB instance class</label><div class="input select">db.t4g.micro <span class="muted">▾</span></div></div>
+    <div class="field" style="margin:0"><label>Allocated storage</label><div class="input">20 <span class="muted">GiB</span></div></div>
+  </div>
+</section>
+<section class="container">
+  <header><div><h2>Connectivity</h2></div></header>
+  <div class="body">
+    <div class="field"><label>Port on this computer</label><div class="input" style="width:160px">5432</div><div class="constraint">Leave it empty for a free one. Containers on the <span class="mono">ferrocloud</span> network reach it as <span class="mono">app-db:5432</span>.</div></div>
+  </div>
+</section>
+<section class="container"><div class="expand" style="border-top:0">▸ Additional configuration <span class="muted" style="font-weight:400">- backups, parameter group, deletion protection, tags</span></div></section>
+<div class="alert">{icon('info',18)}<div>The same database from a terminal: <span class="mono">aws rds create-db-instance --db-instance-identifier app-db --engine postgres …</span> <a>Copy command</a></div></div>
+<div class="form-actions"><span class="btn link">Cancel</span><span class="btn primary">Create database</span></div>"""
+    return frame("Create database: engine and version, settings, credentials, connectivity", RDS_SIDE, content, narrow=True)
+
+
+def db_head(tab):
+    tabs = "".join(f'<div class="{"on" if t == tab else ""}">{t}</div>' for t in ["Connectivity", "Monitoring", "Logs", "Configuration", "Snapshots", "Tags"])
+    return f"""
+{rds_crumbs('Databases', 'app-db')}
+<div class="page-head"><div><h1>app-db</h1></div>
+  <div class="actions"><span class="btn normal">Actions <span class="caret">▾</span></span><span class="btn normal">{icon('camera',14)} Take snapshot</span><span class="btn normal">Delete</span><span class="btn primary">Modify</span></div></div>
+<section class="container">
+  <header><div><h2>Summary</h2></div></header>
+  <div class="body divided" style="padding-top:16px"><dl class="kv">
+    <div><dt>Status</dt><dd><span class="status ok">{icon('check',14)} Available</span></dd></div>
+    <div><dt>Engine</dt><dd>PostgreSQL 17.6</dd></div>
+    <div><dt>Class</dt><dd>db.t4g.micro</dd></div>
+    <div><dt>Container</dt><dd><span class="mono">ferrocloud-rds-app-db</span><br><span class="muted">running for 2 hours</span></dd></div>
+    <div><dt>CPU</dt><dd class="big">4%</dd></div>
+    <div><dt>Connections</dt><dd class="big">3</dd></div>
+    <div><dt>Memory</dt><dd class="big">58 MB</dd></div>
+    <div><dt>Data size</dt><dd class="big">41 MB</dd></div>
+  </dl></div>
+</section>
+<div class="tabs">{tabs}</div>"""
+
+
+def database(dark=False):
+    content = db_head("Connectivity") + f"""
+<section class="container">
+  <header><div><h2>Endpoint and port</h2></div></header>
+  <div class="body divided" style="padding-top:16px"><dl class="kv">
+    <div><dt>From this computer</dt><dd class="mono">localhost:54321 <a>{icon('copy',14)}</a></dd></div>
+    <div><dt>From containers</dt><dd><span class="mono">app-db:5432</span> <a>{icon('copy',14)}</a><br><span class="muted">on the ferrocloud network</span></dd></div>
+    <div><dt>Master username</dt><dd class="mono">app</dd></div>
+    <div><dt>Password</dt><dd>In Secrets Manager: <a class="mono">rds!db-app-db</a></dd></div>
+  </dl></div>
+</section>
+<section class="container">
+  <header><div><h2>Connect</h2><p>Ready to paste. The password is read from Secrets Manager, so it never shows here.</p></div>
+    <div class="actions"><div class="segmented"><span class="on">psql</span><span>URL</span><span>Node</span><span>Python</span><span>Java</span></div></div></header>
+  <div class="body"><div class="code">PGPASSWORD="$(aws secretsmanager get-secret-value --secret-id 'rds!db-app-db' \\
+    --query SecretString --output text | jq -r .password)" \\
+  psql -h localhost -p 54321 -U app app</div>
+  <div style="margin-top:12px"><span class="btn normal">{icon('copy',14)} Copy</span> <span class="btn normal">{icon('term',14)} Open a SQL shell</span></div></div>
+</section>"""
+    return frame("A database: summary, and how to connect from the computer and from containers", RDS_SIDE, content, dark=dark)
+
+
+def db_monitoring(dark=False):
+    import math
+    wave = lambda base, amp, phase=0, n=31: [max(0, base + amp * math.sin(i / 3 + phase) + amp * 0.4 * math.sin(i * 1.7)) for i in range(n)]
+    B, P, G, O = "#688ae8", "#c33d69", "#2ea597", "#e07941"
+    graphs = "".join([
+        graph("CPU", "Percent of one core, average", [wave(6, 4)], [B], ["CPUUtilization"], 15, "%"),
+        graph("Connections", "Open sessions", [[round(v) for v in wave(4, 2, 1)]], [G], ["DatabaseConnections"], 9),
+        graph("Memory", "Used by the container, MB", [wave(58, 6, 2)], [O], ["Memory used"], 90),
+        graph("Network", "KB per second", [wave(40, 18), wave(16, 8, 1)], [B, G], ["Received", "Sent"], 75),
+        graph("Disk", "KB per second", [wave(12, 8, 1), wave(30, 14)], [B, P], ["Read", "Write"], 60),
+        graph("Data size", "On disk, MB", [[38 + i * 0.1 for i in range(31)]], [G], ["Data"], 60),
+    ])
+    content = db_head("Monitoring") + f"""
+<section class="container">
+  <header><div><h2>Monitoring <span class="info">Info</span></h2><p>Measured from the running container every 10 seconds, and kept in CloudWatch as <span class="mono">AWS/RDS</span> metrics.</p></div>
+    <div class="actions"><div class="segmented"><span>1h</span><span class="on">3h</span><span>12h</span><span>1d</span><span>1w</span></div><span class="icon-btn">{icon('refresh')}</span></div></header>
+  <div class="body"><div class="graphs">{graphs}</div></div>
+</section>
+<section class="container">
+  <header><div><h2>Alarms <span class="count">(0)</span></h2><p>CloudWatch alarms on this database's metrics.</p></div><div class="actions"><span class="btn normal">{icon('bell',14)} Create alarm</span></div></header>
+  <div class="body muted">No alarms yet.</div>
+</section>"""
+    return frame("A database's Monitoring tab: CPU, connections, memory, network, disk, from the container", RDS_SIDE, content, dark=dark)
+
+
+def db_logs(dark=False):
+    lines = [
+        ("15:58:02", "LOG", "database system is ready to accept connections"),
+        ("15:58:02", "LOG", "listening on IPv4 address &quot;0.0.0.0&quot;, port 5432"),
+        ("16:02:41", "LOG", "connection received: host=172.18.0.1 port=50412"),
+        ("16:02:41", "LOG", "connection authorized: user=app database=app"),
+        ("16:03:10", "ERROR", "relation &quot;order_lines&quot; does not exist at character 15"),
+        ("16:03:10", "STATEMENT", "SELECT * FROM order_lines WHERE order_id = $1"),
+        ("16:07:55", "LOG", "checkpoint complete: wrote 44 buffers (0.3%)"),
+    ]
+    rows = "".join(f'<tr><td class="mono">{t}</td><td><span class="status {"bad" if k == "ERROR" else "muted"}">{k}</span></td><td class="mono">{m}</td></tr>' for t, k, m in lines)
+    content = db_head("Logs") + f"""
+<section class="container">
+  <header><div><h2>Server log <span class="info">Info</span></h2><p>What the database server writes, live from its container.</p></div>
+    <div class="actions"><span class="filter" style="width:260px">{icon('search')} Find in the log</span><div class="segmented"><span class="on">All</span><span>Errors</span></div><span class="btn normal">Download</span></div></header>
+  <table><thead><tr><th style="width:110px">Time</th><th style="width:120px">Level</th><th>Message</th></tr></thead><tbody>{rows}</tbody></table>
+</section>"""
+    return frame("A database's server log, live from its container", RDS_SIDE, content, dark=dark)
 TEAL = "linear-gradient(135deg,#067f68,#3fb9a0)"
 
 CW_SIDE = f"""<h3>{tile('chart', TEAL, 24)} CloudWatch</h3>
@@ -632,6 +821,12 @@ PAGES = {
     "10-create-item": create_item(),
     "11-table-monitoring": monitoring(),
     "12-table-monitoring-dark": monitoring(dark=True),
+    "13-databases": databases(),
+    "14-create-database": create_database(),
+    "15-database": database(),
+    "16-database-monitoring": db_monitoring(),
+    "17-database-logs": db_logs(),
+    "18-database-dark": database(dark=True),
     "19-cloudwatch-overview": cw_overview(),
     "20-cloudwatch-metrics": cw_metrics(),
     "21-cloudwatch-alarms": cw_alarms(),

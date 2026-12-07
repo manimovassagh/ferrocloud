@@ -154,8 +154,14 @@ jobs:
           AWS_SECRET_ACCESS_KEY: test
           AWS_DEFAULT_REGION: us-east-1
           AWS_ENDPOINT_URL: http://localhost:4566
+          # Docker Hub's own mirror, which doesn't limit pulls as Docker
+          # Hub does.
+          FERROCLOUD_IMAGE_REGISTRY: mirror.gcr.io/library
         run: |
-          docker run -d --name ferrocloud -p 4566:4566 ferrocloud:ci
+          # With the runner's Docker, for RDS's database servers.
+          docker run -d --name ferrocloud -p 4566:4566 \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -e FERROCLOUD_IMAGE_REGISTRY ferrocloud:ci
           # Its own health check says when it's up.
           for _ in $(seq 30); do
             [ "$(docker inspect -f '{{.State.Health.Status}}' ferrocloud)" = healthy ] && break
@@ -170,6 +176,8 @@ jobs:
       - if: failure()
         run: docker logs ferrocloud
       - name: The program on its own, as people run it
+        env:
+          FERROCLOUD_IMAGE_REGISTRY: mirror.gcr.io/library
         run: |
           bin=target/${{ matrix.target }}/release/ferrocloud
           FERROCLOUD_NO_BROWSER=1 XDG_DATA_HOME="$RUNNER_TEMP" $bin start --port 4577 &
