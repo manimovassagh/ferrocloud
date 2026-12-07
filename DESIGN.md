@@ -324,6 +324,17 @@ Where the line is (agreed, and kept in `console/NOTICE`):
   queue or table a request was for), so each resource has its own
   requests, errors and latency. DynamoDB's tab is the first; the other
   services get theirs the same way (`monitoring.ts`).
+- **CloudWatch's pages** (0.12.0): a service can have its own side
+  navigation (`Browser.nav`). Overview (alarms now, requests and errors,
+  each service's error rate and latency, the busiest resources),
+  Metrics (namespaces, find, up to 8 metrics on one graph, a statistic,
+  Create alarm, Add to dashboard), Alarms (state filter, an alarm's
+  graph with its threshold and history, Set state, Edit, delete) and
+  Dashboards (metric and text widgets on a 24-column grid, the source,
+  delete). Graphs, alarms and dashboards are in `graphs.ts`,
+  `alarms.ts`, `metrics.ts` and `dashboards.ts`; every action calls
+  CloudWatch's own API. A metric's name is no longer taken for the
+  resource a request was for.
 
 Mockups of the agreed design are in `docs/mockups/`; screenshots of the
 console as built are in `docs/`.
@@ -436,7 +447,7 @@ DynamoDB and CloudWatch (0.10.0).
 - **CloudWatch**: done in 0.10.0, on the metrics core. Still to come:
   alarm actions through SNS once it's here, composite alarms, anomaly
   detection, and Monitoring tabs for the other services like DynamoDB's
-  (0.11.0). Lambda comes after.
+  (0.11.0). Its console pages are done (0.12.0). Lambda comes after.
 - **CloudWatch Logs**: groups, streams, events, filters, Insights-style
   queries kept simple; where Lambda and ECS write.
 - **CloudTrail**: every request kept as an event, `LookupEvents` with its

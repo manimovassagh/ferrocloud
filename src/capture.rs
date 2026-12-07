@@ -183,7 +183,8 @@ fn mask_json(text: &str, name: &str) -> String {
 /// a resource (`RoleName`, `QueueUrl`, `TableName`, `PolicyArn`…).
 pub fn resource(protocol: Protocol, query: &[(String, String)], body: &[u8]) -> String {
     let names = |key: &str| {
-        !matches!(key, "Action" | "Version")
+        // A metric's name says what's measured, not what's acted on.
+        !matches!(key, "Action" | "Version" | "MetricName")
             && ["Name", "Arn", "Url", "Id"]
                 .iter()
                 .any(|end| key.ends_with(end))
@@ -319,5 +320,8 @@ mod tests {
         assert_eq!(resource(Protocol::Json10, &[], json), "orders");
         assert_eq!(resource(Protocol::Json11, &[], b"not json"), "");
         assert_eq!(resource(Protocol::RestXml, &[], b""), "");
+        // A metric's name isn't a resource; an alarm's is.
+        let alarm = br#"{"MetricName":"Errors","AlarmName":"orders-errors"}"#;
+        assert_eq!(resource(Protocol::Json10, &[], alarm), "orders-errors");
     }
 }

@@ -157,6 +157,22 @@ export function renderSide(route: Route): void {
     side.replaceChildren();
     return;
   }
+  const nav = BROWSERS[s.name]?.nav;
+  if (nav) {
+    // The first part of the path names the page: `alarms/<name>` is Alarms.
+    const at = route.path.split("/")[0];
+    fill(
+      side,
+      h("a", { class: "side-title", href: `#/s/${s.name}` }, serviceTile(s.name, 28), h("span", null, s.title)),
+      nav.map((n) => {
+        const count = n.listing ? s.listings.find((l) => l.title === n.listing)?.items.length : undefined;
+        return h("a", { href: `#/s/${s.name}${n.path ? `/${n.path}` : ""}`, class: n.path === at ? "on" : null }, n.label, count != null ? h("span", { class: "count" }, count) : null);
+      }),
+      h("hr"),
+      h("a", { href: "#/requests", onclick: () => (state.filter = s.name) }, "Requests to ", s.title),
+    );
+    return;
+  }
   const chosen = state.tab[s.name] ?? 0;
   fill(
     side,
@@ -294,7 +310,7 @@ export function table(
   columns: string[] | (() => string[]),
   rows: () => Row[],
   empty: () => HTMLElement,
-  options: { select?: boolean; onSelect?(keys: (string | number)[]): void } = {},
+  options: { select?: boolean; onSelect?(keys: (string | number)[]): void; keep?: boolean } = {},
 ): Table {
   const body = h("tbody");
   const wrap = h("div", { class: "table" });
@@ -319,8 +335,8 @@ export function table(
   const update = () => {
     const shown = rows();
     keys = shown.map((r) => r.key);
-    // Rows that went away aren't chosen any more.
-    for (const k of [...chosen]) if (!keys.includes(k)) chosen.delete(k);
+    // Rows that went away aren't chosen any more, unless they're only filtered out.
+    if (!options.keep) for (const k of [...chosen]) if (!keys.includes(k)) chosen.delete(k);
     if (!shown.length) {
       fill(wrap, empty());
       changed();
@@ -343,6 +359,7 @@ export function table(
           "tr",
           {
             class: [!$("drawer").hidden && row.key === opened ? "on" : "", chosen.has(row.key) ? "chosen" : ""].join(" ").trim() || null,
+            "data-key": String(row.key),
             onclick: () => {
               body.querySelectorAll("tr.on").forEach((r) => r.classList.remove("on"));
               tr.classList.add("on");

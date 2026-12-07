@@ -5,13 +5,15 @@
 // state.ts (what's known, and fetching), catalog.ts (how services look),
 // frame.ts (the frame and shared pieces), dialog.ts and form.ts (dialogs
 // and form fields, instead of the browser's own), home.ts, service.ts and
-// requests.ts (the pages), s3.ts, sqs.ts and dynamodb.ts (services' own
-// browsers), items.ts (a table's items: explore and edit), monitoring.ts
-// (a resource's graphs and alarms, from CloudWatch), aws.ts (calls to the
-// services' JSON APIs).
+// requests.ts (the pages), s3.ts, sqs.ts, dynamodb.ts and cloudwatch.ts
+// (services' own browsers), items.ts (a table's items: explore and edit),
+// metrics.ts, alarms.ts and dashboards.ts (CloudWatch's pages),
+// graphs.ts (graphs of metrics, shared), monitoring.ts (a resource's
+// Monitoring tab), aws.ts (calls to the services' JSON APIs).
 
 import { $ } from "./dom";
 import { BROWSERS, type Route, closeDrawer, renderPins, renderSide, renderStatus, setUpTopBar } from "./frame";
+import { cloudwatchBrowser } from "./cloudwatch";
 import { dynamodbBrowser } from "./dynamodb";
 import { home } from "./home";
 import { requestsPage } from "./requests";
@@ -29,6 +31,7 @@ const KEEP = 1000;
 BROWSERS.s3 = s3Browser;
 BROWSERS.sqs = sqsBrowser;
 BROWSERS.dynamodb = dynamodbBrowser;
+BROWSERS.cloudwatch = cloudwatchBrowser;
 
 const PAGES: Record<Route["page"], Page> = {
   home,
@@ -54,7 +57,9 @@ function route(): void {
   // A page may take dropped files (a bucket); the next one doesn't.
   main.ondragenter = main.ondragleave = main.ondragover = main.ondrop = null;
   renderSide(where);
-  const browser = where.page === "service" && where.path ? BROWSERS[where.name] : undefined;
+  const own = where.page === "service" ? BROWSERS[where.name] : undefined;
+  // A service with its own navigation draws its first page too.
+  const browser = own && (where.path || own.nav) ? own : undefined;
   update = browser?.page ? browser.page(main, where.path) : PAGES[where.page](main, where.name);
   main.scrollTop = 0;
 }

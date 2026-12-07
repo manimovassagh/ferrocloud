@@ -109,6 +109,29 @@ DynamoDB's real API, so it shows in the request log:
 
 ![A table's Monitoring tab](docs/console-dynamodb-monitoring.png)
 
+CloudWatch has its own pages too, with their own side navigation:
+
+- **Overview**: alarms in alarm right now, requests and errors across
+  all services, each service's requests, error rate and latency with a
+  small graph, and the busiest buckets, queues and tables.
+- **Metrics**: every metric by namespace (ferrocloud's own, `AWS/…`, and
+  yours from `put-metric-data`); find one by name or dimension, choose up
+  to 8 to draw together, pick a statistic and a time range, then create
+  an alarm on them or add them to a dashboard.
+- **Alarms**: filter by state; open one for its graph with the
+  threshold, why it's in its state, and its history; set its state,
+  edit it, or delete alarms.
+- **Dashboards**: the dashboards put with `put-dashboard`, their metric
+  and text widgets drawn on a 24-column grid, their source, and delete.
+
+![CloudWatch's Overview](docs/console-cloudwatch-overview.png)
+
+![CloudWatch's Metrics](docs/console-cloudwatch-metrics.png)
+
+![An alarm](docs/console-cloudwatch-alarms.png)
+
+![A dashboard](docs/console-cloudwatch-dashboard.png)
+
 ## Its own API
 
 Under `/_ferrocloud/`, for the console and for scripts:
