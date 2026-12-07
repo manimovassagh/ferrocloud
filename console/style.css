@@ -190,7 +190,7 @@ table.attributes td:last-child { width: 110px; white-space: nowrap; padding-top:
 .index-item { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
 .command { font: 12px/18px var(--mono); word-break: break-all; }
 pre.snippet { padding: 14px 16px; font-size: 13px; line-height: 1.6; margin: 0; }
-.big { font-size: 34px; line-height: 1.1; font-weight: 750; color: var(--link); }
+.big-figure { font-size: 34px; line-height: 1.1; font-weight: 750; color: var(--link); }
 .level { color: var(--muted); font: 12.5px var(--mono); }
 .level.bad { color: var(--bad); font-weight: 700; }
 ul.notes { margin: 0; padding: 0 0 0 18px; }
