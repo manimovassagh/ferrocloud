@@ -5,10 +5,14 @@
 // state.ts (what's known, and fetching), catalog.ts (how services look),
 // frame.ts (the frame and shared pieces), dialog.ts and form.ts (dialogs
 // and form fields, instead of the browser's own), home.ts, service.ts and
-// requests.ts (the pages), s3.ts and sqs.ts (services' own browsers).
+// requests.ts (the pages), s3.ts, sqs.ts and dynamodb.ts (services' own
+// browsers), items.ts (a table's items: explore and edit), monitoring.ts
+// (a resource's graphs and alarms, from CloudWatch), aws.ts (calls to the
+// services' JSON APIs).
 
 import { $ } from "./dom";
 import { BROWSERS, type Route, closeDrawer, renderPins, renderSide, renderStatus, setUpTopBar } from "./frame";
+import { dynamodbBrowser } from "./dynamodb";
 import { home } from "./home";
 import { requestsPage } from "./requests";
 import { s3Browser } from "./s3";
@@ -24,6 +28,7 @@ const KEEP = 1000;
 
 BROWSERS.s3 = s3Browser;
 BROWSERS.sqs = sqsBrowser;
+BROWSERS.dynamodb = dynamodbBrowser;
 
 const PAGES: Record<Route["page"], Page> = {
   home,

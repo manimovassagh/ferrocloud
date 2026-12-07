@@ -17,11 +17,17 @@ async fn start() -> String {
     address
 }
 
-const SIGNED: &str = "authorization: AWS4-HMAC-SHA256 Credential=test/20260101/us-east-1/monitoring/aws4_request, SignedHeaders=host, Signature=x";
-
 async fn send(address: &str, headers: &str, body: &str) -> (u16, String, String) {
+    send_to("monitoring", address, headers, body).await
+}
+
+/// Sends a request signed for `service` (its credential scope).
+async fn send_to(service: &str, address: &str, headers: &str, body: &str) -> (u16, String, String) {
+    let signed = format!(
+        "authorization: AWS4-HMAC-SHA256 Credential=test/20260101/us-east-1/{service}/aws4_request, SignedHeaders=host, Signature=x"
+    );
     let request = format!(
-        "POST / HTTP/1.1\r\nhost: {address}\r\nconnection: close\r\n{headers}\r\n{SIGNED}\r\ncontent-length: {}\r\n\r\n{body}",
+        "POST / HTTP/1.1\r\nhost: {address}\r\nconnection: close\r\n{headers}\r\n{signed}\r\ncontent-length: {}\r\n\r\n{body}",
         body.len()
     );
     let mut stream = TcpStream::connect(address).await.unwrap();
@@ -186,4 +192,57 @@ async fn query_protocol_reads_members_and_writes_xml() {
         body.contains("<Code>InvalidParameterValue</Code>"),
         "{body}"
     );
+}
+
+#[tokio::test]
+async fn requests_are_counted_per_resource() {
+    let address = start().await;
+    let create = json!({
+        "TableName": "orders",
+        "KeySchema": [{"AttributeName": "id", "KeyType": "HASH"}],
+        "AttributeDefinitions": [{"AttributeName": "id", "AttributeType": "S"}],
+        "BillingMode": "PAY_PER_REQUEST"
+    });
+    let headers =
+        "content-type: application/x-amz-json-1.0\r\nx-amz-target: DynamoDB_20120810.CreateTable";
+    let (status, _, _) = send_to("dynamodb", &address, headers, &create.to_string()).await;
+    assert_eq!(status, 200);
+
+    // The metrics are written off the request's path: wait for them.
+    let mut names = Vec::new();
+    for _ in 0..50 {
+        let (_, listed) = json10(
+            &address,
+            "ListMetrics",
+            json!({"Namespace": "ferrocloud", "Dimensions": [{"Name": "Resource", "Value": "orders"}]}),
+        )
+        .await;
+        names = listed["Metrics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| {
+                let mut dims: Vec<String> = m["Dimensions"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|d| d["Name"].as_str().unwrap().to_owned())
+                    .collect();
+                dims.sort();
+                format!("{} {}", m["MetricName"].as_str().unwrap(), dims.join(","))
+            })
+            .collect();
+        if !names.is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    for wanted in [
+        "Requests Resource,Service",
+        "Requests Operation,Resource,Service",
+        "Errors Resource,Service",
+        "Latency Resource,Service",
+    ] {
+        assert!(names.iter().any(|n| n == wanted), "{wanted} in {names:?}");
+    }
 }

@@ -43,12 +43,15 @@ TypeScript in `console/`, one file per job, listed in `main.ts`'s note:
 | `dom.ts` | `h()` to build elements, `fill()`, `$()` |
 | `state.ts` | What's known, and fetching |
 | `catalog.ts` | How services look: tiles, icons (our own), categories |
-| `frame.ts` | The frame: top bar, navigation, breadcrumbs, `container()` panels, notices, drawer |
+| `frame.ts` | The frame: top bar, navigation, breadcrumbs, `container()` panels, notices, drawer, `table()` (with checkbox selection) |
 | `dialog.ts`, `form.ts` | Dialogs in the page, `confirmDanger` (type a word to confirm); form fields |
-| `table.ts` | Tables: sort, pages of 50, columns chosen (⚙, kept in localStorage), selection |
-| `menu.ts` | Drop-down menus (Actions, Create) |
+| `table.ts`, `menu.ts` | On the `console-step2` branch only: sortable tables with chosen columns; drop-down menus |
 | `home.ts`, `service.ts`, `requests.ts` | Console Home, a service's page, the request log |
 | `s3.ts`, `sqs.ts` | Those services' own pages |
+| `dynamodb.ts` | DynamoDB's pages: tables, Create table, a table's tabs |
+| `items.ts` | A table's items: scan and query, the item editor (form and JSON) |
+| `monitoring.ts` | The Monitoring tab: CloudWatch graphs in SVG, the resource's alarms |
+| `aws.ts` | Calls to a service's JSON API (`x-amz-target`), for pages that change things |
 
 Rules:
 
@@ -60,7 +63,7 @@ Rules:
 - Never the browser's `prompt`, `confirm` or `alert`: use `dialog.ts`.
   What can't be undone asks for a typed word (the resource's name,
   `purge`, `permanently delete`).
-- Tables use `table.ts`; menus use `menu.ts`. Don't hand-build either.
+- Tables use `table()` in `frame.ts` (or `table.ts` once step 2 lands); don't hand-build one.
 - `localStorage` only for per-browser conveniences, always in try/catch.
 
 ## Building

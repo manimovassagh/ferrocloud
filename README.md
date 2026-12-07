@@ -74,7 +74,7 @@ Options: `--port` (default 4566), `--host`, `--data <dir>`, `--ephemeral`
 | Secrets Manager | Secrets with string or binary values, versions with `AWSCURRENT`, `AWSPREVIOUS` and your own stages, by name or ARN; delete with a recovery window or at once, and restore; filters, tags, batch get, random passwords. Resource policies and KMS keys are kept |
 | SSM Parameter Store | `String`, `StringList` and `SecureString` parameters; versions, history, labels and selectors (`name:3`, `name:label`); paths, recursive and paged; filters, tags. A `SecureString` read without `--with-decryption` comes back unreadable, as on AWS |
 | DynamoDB | Tables with partition and sort keys; conditions, update expressions, projections; queries and scans with filters and paging; global and local secondary indexes; batches; transactions that happen whole or not at all; TTL; tags. Numbers are exact decimals, as on AWS |
-| CloudWatch | Custom metrics (`PutMetricData` with values, value lists or statistic sets), `GetMetricStatistics` and `GetMetricData` with percentiles and metric math (`+ - * /`, `SUM`, `AVG`, `MIN`, `MAX`, `ABS`, `METRICS()`); `ListMetrics`; alarms that are really evaluated against the data (OK, ALARM, INSUFFICIENT_DATA; datapoints to alarm, missing data), with history and tags; dashboards. ferrocloud publishes metrics of its own: requests, errors and latency for every service and operation, and `AWS/S3`, `AWS/SQS` and `AWS/DynamoDB` metrics. Kept for 15 days |
+| CloudWatch | Custom metrics (`PutMetricData` with values, value lists or statistic sets), `GetMetricStatistics` and `GetMetricData` with percentiles and metric math (`+ - * /`, `SUM`, `AVG`, `MIN`, `MAX`, `ABS`, `METRICS()`); `ListMetrics`; alarms that are really evaluated against the data (OK, ALARM, INSUFFICIENT_DATA; datapoints to alarm, missing data), with history and tags; dashboards. ferrocloud publishes metrics of its own: requests, errors and latency for every service and operation, per resource (a bucket, a queue, a table: dimension `Resource`), and `AWS/S3`, `AWS/SQS` and `AWS/DynamoDB` metrics. Kept for 15 days |
 
 IAM keeps what you create and gives it back; it doesn't enforce it. Every
 request is allowed, whatever the policies say. Encryption settings (KMS
@@ -88,6 +88,26 @@ At `http://localhost:4566/_ferrocloud/console/`: what each service holds,
 and every request it answered with its headers and bodies, live.
 
 ![Console Home](docs/console-home.png)
+
+DynamoDB has its own pages, and everything on them goes through
+DynamoDB's real API, so it shows in the request log:
+
+- **Tables**: create one (keys, capacity mode, global indexes, TTL, a
+  tag), with the matching `aws dynamodb create-table` command shown as
+  you fill the form; delete one.
+- **A table's tabs**: Overview, Indexes (add or delete a global index),
+  Monitoring, Explore items, and Additional settings (TTL, tags).
+- **Explore items**: scan or query the table or an index, with key
+  conditions and filters, 50 items at a time; choose items to delete
+  them together; create, edit or duplicate an item in a form or as JSON.
+- **Monitoring**: graphs from CloudWatch of the table's requests,
+  errors, latency, capacity used, requests by operation and failed
+  conditions, over 1 hour to 1 week, and the table's alarms (create and
+  delete them).
+
+![A table's items](docs/console-dynamodb-items.png)
+
+![A table's Monitoring tab](docs/console-dynamodb-monitoring.png)
 
 ## Its own API
 
@@ -110,7 +130,7 @@ Under `/_ferrocloud/`, for the console and for scripts:
 About 25 services in phases: KMS; SNS, EventBridge, CloudWatch
 Logs, CloudTrail and SES; Lambda, API Gateway, ECR, ECS and load
 balancers that really run your code and forward your requests; then
-RDS, ElastiCache, Route 53, ACM, Step Functions, Kinesis and Cognito. The console gets a Monitoring view with graphs for each service. See [DESIGN.md](DESIGN.md) for the
+RDS (real Postgres and MySQL), ElastiCache, Route 53, ACM, Step Functions, Kinesis and Cognito. Each service gets a Monitoring tab like DynamoDB's. See [DESIGN.md](DESIGN.md) for the
 design and the roadmap, and the issues for the plan.
 
 ## Building it

@@ -281,24 +281,68 @@ export interface Row {
   mono?: number[];
 }
 
+/** A table: `update` draws it again; with `select`, rows have checkboxes. */
+export interface Table {
+  el: HTMLElement;
+  update(): void;
+  /** The keys of the rows chosen. */
+  selected(): (string | number)[];
+}
+
 /** A table kept up to date by the returned `update`; rows come from `rows()`. */
-export function table(columns: string[], rows: () => Row[], empty: () => HTMLElement): { el: HTMLElement; update(): void } {
+export function table(
+  columns: string[] | (() => string[]),
+  rows: () => Row[],
+  empty: () => HTMLElement,
+  options: { select?: boolean; onSelect?(keys: (string | number)[]): void } = {},
+): Table {
   const body = h("tbody");
   const wrap = h("div", { class: "table" });
   let opened: string | number | null = null;
+  const chosen = new Set<string | number>();
+  let keys: (string | number)[] = [];
+  const all = h("input", { type: "checkbox", "aria-label": "Choose all" });
+  const changed = () => {
+    all.checked = keys.length > 0 && keys.every((k) => chosen.has(k));
+    all.indeterminate = !all.checked && keys.some((k) => chosen.has(k));
+    options.onSelect?.([...chosen]);
+  };
+  all.addEventListener("change", () => {
+    for (const k of keys) {
+      if (all.checked) chosen.add(k);
+      else chosen.delete(k);
+    }
+    body.querySelectorAll<HTMLInputElement>("td.pick input").forEach((box) => (box.checked = all.checked));
+    body.querySelectorAll("tr").forEach((tr) => tr.classList.toggle("chosen", all.checked));
+    changed();
+  });
   const update = () => {
     const shown = rows();
+    keys = shown.map((r) => r.key);
+    // Rows that went away aren't chosen any more.
+    for (const k of [...chosen]) if (!keys.includes(k)) chosen.delete(k);
     if (!shown.length) {
       fill(wrap, empty());
+      changed();
       return;
     }
     fill(
       body,
       shown.map((row) => {
+        const box = h("input", { type: "checkbox", checked: chosen.has(row.key), "aria-label": "Choose" });
+        const pick = options.select
+          ? h("td", { class: "pick", onclick: (e: Event) => e.stopPropagation() }, box)
+          : null;
+        box.addEventListener("change", () => {
+          if (box.checked) chosen.add(row.key);
+          else chosen.delete(row.key);
+          box.closest("tr")?.classList.toggle("chosen", box.checked);
+          changed();
+        });
         const tr = h(
           "tr",
           {
-            class: !$("drawer").hidden && row.key === opened ? "on" : null,
+            class: [!$("drawer").hidden && row.key === opened ? "on" : "", chosen.has(row.key) ? "chosen" : ""].join(" ").trim() || null,
             onclick: () => {
               body.querySelectorAll("tr.on").forEach((r) => r.classList.remove("on"));
               tr.classList.add("on");
@@ -306,6 +350,7 @@ export function table(columns: string[], rows: () => Row[], empty: () => HTMLEle
               row.open();
             },
           },
+          pick,
           row.cells.map((cell, i) =>
             h("td", { class: row.mono?.includes(i) ? "mono" : null, title: typeof cell === "string" ? cell : null }, cell),
           ),
@@ -313,12 +358,18 @@ export function table(columns: string[], rows: () => Row[], empty: () => HTMLEle
         return tr;
       }),
     );
+    const head = h("tr", null, options.select ? h("th", { class: "pick" }, all) : null, (typeof columns === "function" ? columns() : columns).map((c) => h("th", null, c)));
+    const thead = wrap.querySelector("thead");
     if (!wrap.contains(body)) {
-      fill(wrap, h("table", null, h("thead", null, h("tr", null, columns.map((c) => h("th", null, c)))), body));
+      fill(wrap, h("table", null, h("thead", null, head), body));
+    } else if (thead && thead.textContent !== head.textContent) {
+      // The columns can change (a table's attributes).
+      thead.replaceChildren(head);
     }
+    changed();
   };
   update();
-  return { el: wrap, update };
+  return { el: wrap, update, selected: () => [...chosen] };
 }
 
 /** The message shown in an empty table: a title, a line, and a command. */

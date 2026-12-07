@@ -233,9 +233,25 @@ fn request_metrics(event: &Event) -> Vec<crate::metrics::Datum> {
         ("Service", event.service.as_str()),
         ("Operation", event.operation.as_str()),
     ];
+    // By resource too (a table, a queue), for its Monitoring tab.
+    let by_resource = [
+        ("Service", event.service.as_str()),
+        ("Resource", event.resource.as_str()),
+    ];
+    let by_resource_operation = [
+        ("Service", event.service.as_str()),
+        ("Resource", event.resource.as_str()),
+        ("Operation", event.operation.as_str()),
+    ];
     let mut dimension_sets: Vec<&[(&str, &str)]> = vec![&by_service];
     if !event.operation.is_empty() {
         dimension_sets.push(&by_operation);
+    }
+    if !event.resource.is_empty() {
+        dimension_sets.push(&by_resource);
+        if !event.operation.is_empty() {
+            dimension_sets.push(&by_resource_operation);
+        }
     }
     for dimensions in dimension_sets {
         out.push(Datum::value(
