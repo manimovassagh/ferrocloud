@@ -405,6 +405,11 @@ if output=$(rds create-db-instance --db-instance-identifier "$db" --engine postg
     port=$(rds describe-db-instances --db-instance-identifier "$db" --query 'DBInstances[0].Endpoint.Port' --output text)
     gives '^3$' psql_in 's3cret-pass' "$port" "CREATE TABLE t (n int); INSERT INTO t VALUES (1), (2); SELECT sum(n) FROM t"
     gives '"Key": "env"' rds list-tags-for-resource --resource-name "arn:aws:rds:us-east-1:000000000000:db:$db"
+    # The server's own log, as RDS gives it.
+    gives 'error/postgresql.log' rds describe-db-log-files --db-instance-identifier "$db"
+    gives 'ready to accept connections' rds download-db-log-file-portion --db-instance-identifier "$db" \
+        --log-file-name error/postgresql.log --number-of-lines 50 --output text
+    fails_with DBLogFileNotFoundFault rds download-db-log-file-portion --db-instance-identifier "$db" --log-file-name error/nope.log
     fails_with DBInstanceAlreadyExists rds create-db-instance --db-instance-identifier "$db" --engine postgres \
         --db-instance-class db.t4g.micro --master-username app --master-user-password 's3cret-pass'
     rds create-db-snapshot --db-instance-identifier "$db" --db-snapshot-identifier "$db-snap" > /dev/null

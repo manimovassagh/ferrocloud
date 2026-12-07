@@ -54,7 +54,8 @@ TypeScript in `console/`, one file per job, listed in `main.ts`'s note:
 | `graphs.ts` | Graphs in SVG, sparklines, time ranges, reading `GetMetricData` and `ListMetrics` |
 | `alarms.ts` | Create or edit an alarm, set its state, CloudWatch's Alarms page |
 | `cloudwatch.ts`, `metrics.ts`, `dashboards.ts` | CloudWatch's pages: Overview, Metrics, Dashboards |
-| `aws.ts` | Calls to a service's JSON API (`x-amz-target`), for pages that change things |
+| `rds.ts`, `databases.ts`, `database.ts` | RDS's pages: Dashboard, Snapshots, groups; the databases list, Create database and the actions; one database's page and tabs |
+| `aws.ts` | Calls to a service's JSON API (`x-amz-target`) or query API (`query`, form in and XML out, read with `field` and `items`), for pages that change things |
 
 Rules:
 

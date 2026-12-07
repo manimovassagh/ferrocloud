@@ -8,14 +8,16 @@
 // requests.ts (the pages), s3.ts, sqs.ts, dynamodb.ts and cloudwatch.ts
 // (services' own browsers), items.ts (a table's items: explore and edit),
 // metrics.ts, alarms.ts and dashboards.ts (CloudWatch's pages),
+// rds.ts, databases.ts and database.ts (RDS's pages),
 // graphs.ts (graphs of metrics, shared), monitoring.ts (a resource's
-// Monitoring tab), aws.ts (calls to the services' JSON APIs).
+// Monitoring tab), aws.ts (calls to the services' JSON and query APIs).
 
 import { $ } from "./dom";
 import { BROWSERS, type Route, closeDrawer, renderPins, renderSide, renderStatus, setUpTopBar } from "./frame";
 import { cloudwatchBrowser } from "./cloudwatch";
 import { dynamodbBrowser } from "./dynamodb";
 import { home } from "./home";
+import { rdsBrowser } from "./rds";
 import { requestsPage } from "./requests";
 import { s3Browser } from "./s3";
 import { servicePage } from "./service";
@@ -32,6 +34,7 @@ BROWSERS.s3 = s3Browser;
 BROWSERS.sqs = sqsBrowser;
 BROWSERS.dynamodb = dynamodbBrowser;
 BROWSERS.cloudwatch = cloudwatchBrowser;
+BROWSERS.rds = rdsBrowser;
 
 const PAGES: Record<Route["page"], Page> = {
   home,

@@ -1,7 +1,7 @@
 // A resource's Monitoring tab: graphs of its CloudWatch metrics over a
 // chosen time, and the alarms on them, which can be made and deleted
-// here. Any service's page can use it: a DynamoDB table today, a bucket
-// or a queue next.
+// here. Any service's page can use it: a DynamoDB table and an RDS
+// database today.
 
 import { createAlarm, condition, stateLabel } from "./alarms";
 import { cloudwatch } from "./aws";
@@ -26,7 +26,7 @@ export interface AlarmTarget {
 const FRESH_MS = 15_000;
 
 /** The Monitoring tab: graphs, a time range, and the alarms. Gives back its element and how to refresh it. */
-export function monitoring(graphs: Graph[], alarms: AlarmTarget): { el: HTMLElement; update(): void } {
+export function monitoring(graphs: Graph[], alarms: AlarmTarget, note = "Every request is counted as it happens. Point at a graph to read its values."): { el: HTMLElement; update(): void } {
   let loaded = 0;
   const grid = h("div", { class: "graphs" });
   const picker = rangePicker(() => void load());
@@ -109,7 +109,7 @@ export function monitoring(graphs: Graph[], alarms: AlarmTarget): { el: HTMLElem
         info: "From CloudWatch",
         actions: [picker.el, iconButton("refresh", "Refresh", () => void load())],
       },
-      h("div", { class: "body" }, h("p", { class: "muted graph-note" }, "Every request is counted as it happens. Point at a graph to read its values."), grid),
+      h("div", { class: "body" }, h("p", { class: "muted graph-note" }, note), grid),
     ),
     h(
       "div",

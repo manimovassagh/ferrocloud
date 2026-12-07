@@ -31,6 +31,7 @@ const CATALOG: Record<string, Entry> = {
   s3: { category: "Storage", icon: "bucket", about: "Buckets and objects" },
   sqs: { category: "Application integration", icon: "queue", about: "Message queues" },
   sns: { title: "SNS", category: "Application integration", icon: "bell", about: "Topics and subscriptions", planned: "coming next" },
+  rds: { title: "RDS", category: "Databases", icon: "database", about: "PostgreSQL, MySQL and MariaDB servers" },
   dynamodb: { title: "DynamoDB", category: "Databases", icon: "table", about: "Tables of items" },
   lambda: { title: "Lambda", category: "Compute", icon: "bolt", about: "Functions", planned: "planned" },
   cloudwatch: { title: "CloudWatch", category: "Management", icon: "chart", about: "Metrics, alarms and dashboards" },
@@ -41,7 +42,7 @@ const CATALOG: Record<string, Entry> = {
 };
 
 // Services shown in the bar under the top one, in order.
-export const PINNED = ["s3", "sqs", "dynamodb", "cloudwatch", "iam"];
+export const PINNED = ["s3", "sqs", "dynamodb", "rds", "cloudwatch", "iam"];
 
 // How a service looks, with defaults for one the catalog doesn't know.
 export function look(name: string): Entry {
@@ -58,6 +59,10 @@ const ICONS: Record<string, string> = {
   queue: "M3 7h12M3 12h12M3 17h8m6-10 4 5-4 5",
   bell: "M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0",
   table: "M4 5h16v14H4zM4 10h16M4 15h16M10 5v14",
+  database: "M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3zm0 0v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3",
+  camera: "M4 8h3l2-3h6l2 3h3v11H4zm8 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
+  stop: "M7 7h10v10H7z",
+  play: "M8 5v14l11-7z",
   bolt: "M13 3 5 14h6l-1 7 8-11h-6z",
   key: "M8 16a4 4 0 1 1 3.9-5H21v3h-2v2h-3v-2h-4.1A4 4 0 0 1 8 16zm0-4h.01",
   badge: "M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6zm-3 9 2 2 4-4",
