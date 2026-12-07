@@ -29,6 +29,9 @@ pub struct Call {
 /// together.
 pub type Handled<'a> = Pin<Box<dyn Future<Output = Result<Reply, Fault>> + Send + 'a>>;
 
+/// What a service's `run` returns: work that goes on until it's stopped.
+pub type Worker = Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
+
 /// One emulated service, e.g. S3.
 pub trait Service: Send + Sync {
     /// Its short name, as in an ARN and in the request log: `s3`.
@@ -89,6 +92,12 @@ pub trait Service: Send + Sync {
     /// Work it does on its own, every few seconds (CloudWatch's alarms).
     fn tick(&self, _store: &Store, _now_ms: u64) {}
 
+    /// Work that takes its time, which it runs on its own for as long as
+    /// ferrocloud serves (RDS starting and stopping database servers).
+    fn run(&self, _store: Arc<Store>) -> Option<Worker> {
+        None
+    }
+
     /// More than the inventory holds, for the console: `path` names what,
     /// e.g. SQS's `<queue>/messages`. It only reads, and changes nothing
     /// (a message looked at this way isn't received).
@@ -137,6 +146,7 @@ impl Registry {
             .with(crate::ssm::Ssm)
             .with(crate::dynamodb::DynamoDb)
             .with(crate::cloudwatch::CloudWatch)
+            .with(crate::rds::Rds::default())
     }
 
     pub fn with(mut self, service: impl Service + 'static) -> Self {

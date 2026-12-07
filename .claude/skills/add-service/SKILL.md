@@ -68,9 +68,17 @@ what to build and what to leave out.
 
 ## 4. Services that run things (Lambda, ECS, ALB, RDS…)
 
-- Go through the container-engine module (phase 3's first issue), never
-  `docker` commands. Containers carry labels naming ferrocloud and the
-  resource, so a reset and a restart find and remove them.
+- Go through the container-engine module (`src/engine/`), never
+  `docker` commands. Containers carry labels naming ferrocloud, the
+  service, the resource and the store (`ferrocloud.owner`), so a reset
+  and a restart find and remove those whose record is gone.
+- Background work (pulling images, waiting for a server, checks) runs in
+  the service's worker: `Service::run` gives a future the server spawns
+  and stops with it. Requests only change records and wake the worker;
+  the worker moves each record through its states with compare-and-set
+  (see `databases/runner.rs` and `steps.rs`).
+- Answer `ContainerEngineUnavailable` with how to give it one (mount the
+  socket) when no engine answers, before keeping anything.
 - What listens on a port (API Gateway, ALB, function URLs) is served by
   ferrocloud itself on 4566 under a path or a host name
   (`<id>.execute-api.localhost:4566`), so nothing else needs publishing.

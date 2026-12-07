@@ -370,6 +370,72 @@ fails_with ResourceNotFound cw get-dashboard --dashboard-name nope
 cw delete-dashboards --dashboard-names cli-board
 gives '"Requests"' cw list-metrics --namespace ferrocloud --dimensions Name=Service,Value=dynamodb
 
+# RDS: a real PostgreSQL server, which psql signs in to; a snapshot, a
+# new password, a reboot, a restore, and deleting with a last snapshot.
+# Needs a container engine: without one, the error says how to give it
+# one. (`--endpoint-url`: version 1 of the CLI ignores AWS_ENDPOINT_URL
+# for RDS.)
+rds() { aws rds --endpoint-url "$AWS_ENDPOINT_URL" "$@"; }
+# psql from the official image, on the computer's network.
+psql_in() { docker run --rm --network host -e PGPASSWORD="$1" "${FERROCLOUD_IMAGE_REGISTRY:+$FERROCLOUD_IMAGE_REGISTRY/}postgres:17-alpine" \
+    psql -qtA -h localhost -p "$2" -U app -d shop -c "$3"; }
+# Waits for an instance's or a snapshot's status (the CLI's waiters look
+# only every 30 seconds); `gone` for an instance deleted.
+until_status() {
+    local kind=$1 id=$2 wanted=$3 now=""
+    for _ in $(seq 300); do
+        if [ "$kind" = instance ]; then
+            now=$(rds describe-db-instances --db-instance-identifier "$id" --query 'DBInstances[0].DBInstanceStatus' --output text 2>&1) \
+                || { grep -q DBInstanceNotFound <<<"$now" && now=gone; }
+        else
+            now=$(rds describe-db-snapshots --db-snapshot-identifier "$id" --query 'DBSnapshots[0].Status' --output text 2>&1)
+        fi
+        [ "$now" = "$wanted" ] && return 0
+        sleep 1
+    done
+    echo "$kind $id is $now, not $wanted, after 5 minutes" >&2
+    exit 1
+}
+db=cli-pg-$RANDOM
+if output=$(rds create-db-instance --db-instance-identifier "$db" --engine postgres --engine-version 17 \
+    --db-instance-class db.t4g.micro --master-username app --master-user-password 's3cret-pass' --db-name shop \
+    --tags Key=env,Value=dev 2>&1); then
+    gives '"DBInstanceStatus": "creating"' echo "$output"
+    until_status instance "$db" available
+    port=$(rds describe-db-instances --db-instance-identifier "$db" --query 'DBInstances[0].Endpoint.Port' --output text)
+    gives '^3$' psql_in 's3cret-pass' "$port" "CREATE TABLE t (n int); INSERT INTO t VALUES (1), (2); SELECT sum(n) FROM t"
+    gives '"Key": "env"' rds list-tags-for-resource --resource-name "arn:aws:rds:us-east-1:000000000000:db:$db"
+    fails_with DBInstanceAlreadyExists rds create-db-instance --db-instance-identifier "$db" --engine postgres \
+        --db-instance-class db.t4g.micro --master-username app --master-user-password 's3cret-pass'
+    rds create-db-snapshot --db-instance-identifier "$db" --db-snapshot-identifier "$db-snap" > /dev/null
+    until_status snapshot "$db-snap" available
+    until_status instance "$db" available
+    gives '"MasterUserPassword"' rds modify-db-instance --db-instance-identifier "$db" --master-user-password 'n3w-password' --apply-immediately
+    until_status instance "$db" available
+    gives '^3$' psql_in 'n3w-password' "$port" "SELECT sum(n) FROM t"
+    gives '"DBInstanceStatus": "rebooting"' rds reboot-db-instance --db-instance-identifier "$db"
+    until_status instance "$db" available
+    rds restore-db-instance-from-db-snapshot --db-instance-identifier "$db-copy" --db-snapshot-identifier "$db-snap" > /dev/null
+    until_status instance "$db-copy" available
+    copy_port=$(rds describe-db-instances --db-instance-identifier "$db-copy" --query 'DBInstances[0].Endpoint.Port' --output text)
+    gives '^3$' psql_in 's3cret-pass' "$copy_port" "SELECT sum(n) FROM t"
+    fails_with InvalidParameterCombination rds delete-db-instance --db-instance-identifier "$db"
+    rds delete-db-instance --db-instance-identifier "$db" --final-db-snapshot-identifier "$db-last" > /dev/null
+    rds delete-db-instance --db-instance-identifier "$db-copy" --skip-final-snapshot > /dev/null
+    until_status instance "$db" gone
+    until_status instance "$db-copy" gone
+    gives "$db-last" rds describe-db-snapshots --db-instance-identifier "$db"
+    rds delete-db-snapshot --db-snapshot-identifier "$db-snap" > /dev/null
+    rds delete-db-snapshot --db-snapshot-identifier "$db-last" > /dev/null
+    fails_with DBInstanceNotFound rds describe-db-instances --db-instance-identifier "$db"
+else
+    gives ContainerEngineUnavailable echo "$output"
+    echo "skipped: RDS's servers (no container engine)"
+fi
+fails_with "Invalid DB engine" rds create-db-instance --db-instance-identifier other --engine oracle-ee \
+    --db-instance-class db.t4g.micro --master-username app --master-user-password 's3cret-pass'
+gives '"Engine": "mariadb"' rds describe-db-engine-versions --engine mariadb --default-only
+
 # Services that aren't here yet: each protocol's "not supported" error
 # reaches the CLI in a form it understands, naming the service.
 fails_with "UnknownOperationException.*the service 'kinesis'" aws kinesis list-streams

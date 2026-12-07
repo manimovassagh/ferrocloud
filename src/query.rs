@@ -41,7 +41,13 @@ impl Params {
     /// A list sent as `Tags.member.1.Key`, `Tags.member.1.Value`, …: for
     /// each index in order, the fields after it.
     pub fn members(&self, prefix: &str) -> Vec<Vec<(&str, &str)>> {
-        let start = format!("{prefix}.member.");
+        self.items(prefix, "member")
+    }
+
+    /// A list whose items are named, as RDS sends them: `Tags.Tag.1.Key`
+    /// is `items("Tags", "Tag")`.
+    pub fn items(&self, prefix: &str, item: &str) -> Vec<Vec<(&str, &str)>> {
+        let start = format!("{prefix}.{item}.");
         let mut items: Vec<(u32, Vec<(&str, &str)>)> = Vec::new();
         for (key, value) in &self.0 {
             let Some(rest) = key.strip_prefix(&start) else {
@@ -62,7 +68,12 @@ impl Params {
 
     /// A list of `Key`/`Value` pairs, as tags are sent.
     pub fn tags(&self, prefix: &str) -> Vec<(String, String)> {
-        self.members(prefix)
+        self.named_tags(prefix, "member")
+    }
+
+    /// Tags in a list with named items: `Tags.Tag.1.Key`.
+    pub fn named_tags(&self, prefix: &str, item: &str) -> Vec<(String, String)> {
+        self.items(prefix, item)
             .into_iter()
             .filter_map(|fields| {
                 let field = |name: &str| fields.iter().find(|(k, _)| *k == name).map(|(_, v)| *v);
@@ -76,7 +87,13 @@ impl Params {
 
     /// A list of plain values, as `TagKeys.member.1`.
     pub fn values(&self, prefix: &str) -> Vec<String> {
-        self.members(prefix)
+        self.named_values(prefix, "member")
+    }
+
+    /// Plain values in a list with named items: `TagKeys.TagKey.1`… or,
+    /// as RDS sends `TagKeys`, `TagKeys.member.1`.
+    pub fn named_values(&self, prefix: &str, item: &str) -> Vec<String> {
+        self.items(prefix, item)
             .into_iter()
             .filter_map(|fields| fields.first().map(|(_, v)| (*v).to_owned()))
             .collect()
@@ -146,6 +163,12 @@ mod tests {
             ]
         );
         assert_eq!(p.values("TagKeys"), ["a", "b"]);
+        let rds = Params::parse("Tags.Tag.1.Key=env&Tags.Tag.1.Value=dev&Ids.Id.2=b&Ids.Id.1=a");
+        assert_eq!(
+            rds.named_tags("Tags", "Tag"),
+            [("env".to_owned(), "dev".to_owned())]
+        );
+        assert_eq!(rds.named_values("Ids", "Id"), ["a", "b"]);
         assert!(p.tags("Other").is_empty());
     }
 

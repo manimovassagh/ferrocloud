@@ -74,13 +74,44 @@ Options: `--port` (default 4566), `--host`, `--data <dir>`, `--ephemeral`
 | Secrets Manager | Secrets with string or binary values, versions with `AWSCURRENT`, `AWSPREVIOUS` and your own stages, by name or ARN; delete with a recovery window or at once, and restore; filters, tags, batch get, random passwords. Resource policies and KMS keys are kept |
 | SSM Parameter Store | `String`, `StringList` and `SecureString` parameters; versions, history, labels and selectors (`name:3`, `name:label`); paths, recursive and paged; filters, tags. A `SecureString` read without `--with-decryption` comes back unreadable, as on AWS |
 | DynamoDB | Tables with partition and sort keys; conditions, update expressions, projections; queries and scans with filters and paging; global and local secondary indexes; batches; transactions that happen whole or not at all; TTL; tags. Numbers are exact decimals, as on AWS |
-| CloudWatch | Custom metrics (`PutMetricData` with values, value lists or statistic sets), `GetMetricStatistics` and `GetMetricData` with percentiles and metric math (`+ - * /`, `SUM`, `AVG`, `MIN`, `MAX`, `ABS`, `METRICS()`); `ListMetrics`; alarms that are really evaluated against the data (OK, ALARM, INSUFFICIENT_DATA; datapoints to alarm, missing data), with history and tags; dashboards. ferrocloud publishes metrics of its own: requests, errors and latency for every service and operation, per resource (a bucket, a queue, a table: dimension `Resource`), and `AWS/S3`, `AWS/SQS` and `AWS/DynamoDB` metrics. Kept for 15 days |
+| RDS | Real database servers: PostgreSQL (13 to 18), MySQL (8.0, 8.4) and MariaDB (10.6 to 11.8), each in its own container, that your app and `psql` or `mysql` sign in to with the master user and password. Create, describe, modify (password, port, settings kept), stop, start, reboot, delete (with a final snapshot or deletion protection); snapshots that copy the data, and restoring from them; the master password kept in Secrets Manager when asked (`--manage-master-user-password`); subnet and parameter groups, tags, `DescribeDBEngineVersions`. The statuses SDK waiters poll for, in AWS's order. Metrics in `AWS/RDS` (CPU, memory, connections, network, size), measured from the server. Needs a container engine (below) |
+| CloudWatch | Custom metrics (`PutMetricData` with values, value lists or statistic sets), `GetMetricStatistics` and `GetMetricData` with percentiles and metric math (`+ - * /`, `SUM`, `AVG`, `MIN`, `MAX`, `ABS`, `METRICS()`); `ListMetrics`; alarms that are really evaluated against the data (OK, ALARM, INSUFFICIENT_DATA; datapoints to alarm, missing data), with history and tags; dashboards. ferrocloud publishes metrics of its own: requests, errors and latency for every service and operation, per resource (a bucket, a queue, a table: dimension `Resource`), and `AWS/S3`, `AWS/SQS`, `AWS/DynamoDB` and `AWS/RDS` metrics. Kept for 15 days |
 
 IAM keeps what you create and gives it back; it doesn't enforce it. Every
 request is allowed, whatever the policies say. Encryption settings (KMS
 keys) are kept the same way: values are stored as given. Alarm actions
 are kept, but nothing is sent until SNS is here; the alarm's history
 says so.
+
+### RDS needs a container engine
+
+RDS starts real servers through Docker's API (or any engine that speaks
+it: Podman, Colima, Rancher Desktop, Ferrodock). `ferrocloud start`
+finds the engine on its own (`DOCKER_HOST`, or the usual sockets). In a
+container, mount the socket:
+
+```bash
+docker run -p 4566:4566 -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/manimovassagh/ferrocloud
+aws rds create-db-instance --db-instance-identifier shop --engine postgres --engine-version 17 \
+    --db-instance-class db.t4g.micro --master-username app --master-user-password s3cret-pass --db-name shop
+aws rds wait db-instance-available --db-instance-identifier shop
+psql "postgres://app:s3cret-pass@localhost:$(aws rds describe-db-instances --db-instance-identifier shop \
+    --query 'DBInstances[0].Endpoint.Port' --output text)/shop"
+```
+
+Each database is published on a port of this computer (the one asked
+for with `--port`, or a free one): the endpoint says which. From another
+container, join the `ferrocloud` network and use `<identifier>:<engine's
+port>` (`shop:5432`). Data lives in a volume per database, so it
+survives restarts; deleting the database or `ferrocloud reset` removes
+it. Pass `--endpoint-url` to version 1 of the CLI: it ignores
+`AWS_ENDPOINT_URL` for RDS.
+
+| Variable | What it does |
+| --- | --- |
+| `DOCKER_HOST` | The engine: `unix:///path`, `npipe:////./pipe/name` or `tcp://host:port` |
+| `FERROCLOUD_IMAGE_REGISTRY` | Where database images come from, such as a mirror (`mirror.gcr.io/library`). Docker Hub when not set |
+| `FERROCLOUD_DATABASE_HOST` | The host endpoints name, `localhost` when not set |
 
 ## The web console
 
@@ -153,7 +184,7 @@ Under `/_ferrocloud/`, for the console and for scripts:
 About 25 services in phases: KMS; SNS, EventBridge, CloudWatch
 Logs, CloudTrail and SES; Lambda, API Gateway, ECR, ECS and load
 balancers that really run your code and forward your requests; then
-RDS (real Postgres and MySQL), ElastiCache, Route 53, ACM, Step Functions, Kinesis and Cognito. Each service gets a Monitoring tab like DynamoDB's. See [DESIGN.md](DESIGN.md) for the
+ElastiCache, Route 53, ACM, Step Functions, Kinesis and Cognito. Each service gets a Monitoring tab like DynamoDB's. See [DESIGN.md](DESIGN.md) for the
 design and the roadmap, and the issues for the plan.
 
 ## Building it
