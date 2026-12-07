@@ -3,7 +3,8 @@
 // read-out that follows the mouse, and the time range to show.
 
 import { type Answer, cloudwatch } from "./aws";
-import { type Child, h } from "./dom";
+import { useState } from "react";
+import SegmentedControl from "@cloudscape-design/components/segmented-control";
 
 export type Dimensions = Record<string, string>;
 
@@ -84,83 +85,90 @@ function short(v: number): string {
   return number(v);
 }
 
-const SVG = "http://www.w3.org/2000/svg";
-function s<K extends keyof SVGElementTagNameMap>(tag: K, attributes: Record<string, string | number>): SVGElementTagNameMap[K] {
-  const el = document.createElementNS(SVG, tag);
-  for (const [k, v] of Object.entries(attributes)) el.setAttribute(k, String(v));
-  return el;
-}
-
 /** Draws lines over `times`, with axes, and a read-out that follows the mouse. */
-export function chart(
-  times: number[],
-  lines: Drawn[],
-  long: boolean,
-  options: { threshold?: number; width?: number; height?: number } = {},
-): HTMLElement {
-  const [w, ht, left, bottom, upper] = [options.width ?? 360, options.height ?? 150, 34, 18, 8];
+export function Chart({
+  times,
+  lines,
+  long,
+  threshold,
+  width = 360,
+  height,
+}: {
+  times: number[];
+  lines: Drawn[];
+  long: boolean;
+  threshold?: number;
+  width?: number;
+  height?: number;
+}) {
+  const [at, setAt] = useState<number | null>(null);
+  const [w, ht, left, bottom, upper] = [width, height ?? 150, 34, 18, 8];
   const values = lines.flatMap((l) => l.values.filter((v): v is number => v != null));
-  if (options.threshold != null) values.push(options.threshold);
+  if (threshold != null) values.push(threshold);
   const max = top(Math.max(0, ...values));
   const x = (i: number) => left + (times.length > 1 ? (i * (w - left - 4)) / (times.length - 1) : 0);
   const y = (v: number) => upper + (1 - v / max) * (ht - bottom - upper);
-  const svg = s("svg", { viewBox: `0 0 ${w} ${ht}`, class: "graph-svg", role: "img" });
-  if (options.height) svg.style.height = `${options.height}px`;
-  for (let i = 0; i < 4; i++) {
-    const v = max - (i * max) / 3;
-    svg.append(s("line", { x1: left, x2: w, y1: y(v), y2: y(v), class: "rule" }));
-    const label = s("text", { x: left - 6, y: y(v) + 3, "text-anchor": "end", class: "tick" });
-    label.textContent = short(v);
-    svg.append(label);
-  }
-  for (let i = 0; i < 5 && times.length > 1; i++) {
-    const at = Math.round((i * (times.length - 1)) / 4);
-    const label = s("text", { x: x(at), y: ht - 4, "text-anchor": ["start", "middle", "middle", "middle", "end"][i], class: "tick" });
-    label.textContent = clock(times[at], long);
-    svg.append(label);
-  }
-  for (const line of lines) {
+  const paths = lines.map((line) => {
     // A gap where there's no data, so a line isn't drawn through it.
     let d = "";
     line.values.forEach((v, i) => {
       if (v == null) return;
       d += `${d && line.values[i - 1] != null ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
     });
-    if (d) svg.append(s("path", { d, stroke: line.color, class: "series" }));
-  }
-  if (options.threshold != null) {
-    svg.append(s("line", { x1: left, x2: w, y1: y(options.threshold), y2: y(options.threshold), class: "threshold" }));
-  }
-  const cursor = s("line", { y1: upper, y2: ht - bottom, class: "cursor", visibility: "hidden" });
-  svg.append(cursor);
-  const tip = h("div", { class: "graph-tip", hidden: true });
-  const holder = h("div", { class: "graph-plot" }, svg as unknown as HTMLElement, tip);
-  svg.addEventListener("mousemove", (e) => {
+    return d;
+  });
+  const move = (e: React.MouseEvent<SVGSVGElement>) => {
     if (!times.length) return;
-    const box = svg.getBoundingClientRect();
-    const at = ((e.clientX - box.left) / box.width) * w;
-    const i = Math.max(0, Math.min(times.length - 1, Math.round(((at - left) / (w - left - 4)) * (times.length - 1))));
-    cursor.setAttribute("x1", String(x(i)));
-    cursor.setAttribute("x2", String(x(i)));
-    cursor.setAttribute("visibility", "visible");
-    tip.hidden = false;
-    tip.replaceChildren(
-      h("b", null, clock(times[i], true)),
-      ...lines.map((l) => h("span", null, h("i", { style: `background:${l.color}` }), `${l.label}: `, l.values[i] == null ? "no data" : number(l.values[i] as number))),
-    );
-    const right = (x(i) / w) * box.width > box.width / 2;
-    tip.style.left = right ? "" : `${(x(i) / w) * 100 + 2}%`;
-    tip.style.right = right ? `${100 - (x(i) / w) * 100 + 2}%` : "";
-  });
-  svg.addEventListener("mouseleave", () => {
-    cursor.setAttribute("visibility", "hidden");
-    tip.hidden = true;
-  });
-  return holder;
+    const box = e.currentTarget.getBoundingClientRect();
+    const px = ((e.clientX - box.left) / box.width) * w;
+    setAt(Math.max(0, Math.min(times.length - 1, Math.round(((px - left) / (w - left - 4)) * (times.length - 1)))));
+  };
+  const right = at != null && x(at) / w > 0.5;
+  return (
+    <div className="graph-plot">
+      <svg viewBox={`0 0 ${w} ${ht}`} className="graph-svg" role="img" style={height ? { height } : undefined} onMouseMove={move} onMouseLeave={() => setAt(null)}>
+        {[0, 1, 2, 3].map((i) => {
+          const v = max - (i * max) / 3;
+          return (
+            <g key={i}>
+              <line x1={left} x2={w} y1={y(v)} y2={y(v)} className="rule" />
+              <text x={left - 6} y={y(v) + 3} textAnchor="end" className="tick">
+                {short(v)}
+              </text>
+            </g>
+          );
+        })}
+        {times.length > 1
+          ? [0, 1, 2, 3, 4].map((i) => {
+              const t = Math.round((i * (times.length - 1)) / 4);
+              return (
+                <text key={i} x={x(t)} y={ht - 4} textAnchor={i === 0 ? "start" : i === 4 ? "end" : "middle"} className="tick">
+                  {clock(times[t], long)}
+                </text>
+              );
+            })
+          : null}
+        {paths.map((d, i) => (d ? <path key={i} d={d} stroke={lines[i].color} className="series" /> : null))}
+        {threshold != null ? <line x1={left} x2={w} y1={y(threshold)} y2={y(threshold)} className="threshold" /> : null}
+        {at != null ? <line x1={x(at)} x2={x(at)} y1={upper} y2={ht - bottom} className="cursor" /> : null}
+      </svg>
+      {at != null ? (
+        <div className="graph-tip" style={right ? { right: `${100 - (x(at) / w) * 100 + 2}%` } : { left: `${(x(at) / w) * 100 + 2}%` }}>
+          <b>{clock(times[at], true)}</b>
+          {lines.map((l) => (
+            <span key={l.label}>
+              <i style={{ background: l.color }} />
+              {l.label}: {l.values[at] == null ? "no data" : number(l.values[at] as number)}
+            </span>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 /** A small line with no axes, for a table's row. */
-export function sparkline(values: (number | null)[], color: string): HTMLElement {
+export function Sparkline({ values, color }: { values: (number | null)[]; color: string }) {
   const [w, ht] = [120, 28];
   const max = Math.max(1e-9, ...values.filter((v): v is number => v != null));
   let d = "";
@@ -169,27 +177,48 @@ export function sparkline(values: (number | null)[], color: string): HTMLElement
     const px = values.length > 1 ? (i * w) / (values.length - 1) : 0;
     d += `${d && values[i - 1] != null ? "L" : "M"}${px.toFixed(1)},${(ht - 2 - (v / max) * (ht - 4)).toFixed(1)}`;
   });
-  const svg = s("svg", { viewBox: `0 0 ${w} ${ht}`, class: "spark" });
-  if (d) svg.append(s("path", { d, stroke: color, class: "series" }));
-  return svg as unknown as HTMLElement;
+  return <svg viewBox={`0 0 ${w} ${ht}`} className="spark">{d ? <path d={d} stroke={color} className="series" /> : null}</svg>;
+}
+
+/** The line under each graph: what each colour is. */
+export function Legend({ lines }: { lines: Drawn[] }) {
+  return (
+    <div className="graph-legend">
+      {lines.map((l) => (
+        <span key={l.label}>
+          <i style={{ background: l.color }} />
+          {l.label}
+        </span>
+      ))}
+    </div>
+  );
 }
 
 /** A graph's card: title, a line about it, the chart and its legend. */
-export function graphCard(
-  title: Child,
-  about: Child,
-  times: number[],
-  drawn: Drawn[],
-  long: boolean,
-  options: { threshold?: number; width?: number } = {},
-): HTMLElement {
-  return h(
-    "div",
-    { class: "graph" },
-    h("h3", null, title),
-    h("div", { class: "graph-about" }, about),
-    drawn.length ? chart(times, drawn, long, options) : h("div", { class: "graph-empty" }, "No data yet"),
-    h("div", { class: "graph-legend" }, drawn.map((l) => h("span", null, h("i", { style: `background:${l.color}` }), l.label))),
+export function GraphCard({
+  title,
+  about,
+  times,
+  drawn,
+  long,
+  threshold,
+  width,
+}: {
+  title: React.ReactNode;
+  about: React.ReactNode;
+  times: number[];
+  drawn: Drawn[];
+  long: boolean;
+  threshold?: number;
+  width?: number;
+}) {
+  return (
+    <div className="graph">
+      <h3>{title}</h3>
+      <div className="graph-about">{about}</div>
+      {drawn.length ? <Chart times={times} lines={drawn} long={long} threshold={threshold} width={width} /> : <div className="graph-empty">No data yet</div>}
+      <Legend lines={drawn} />
+    </div>
   );
 }
 
@@ -270,25 +299,16 @@ export async function read(graphs: Graph[], span: number, period: number): Promi
   return { times, drawn };
 }
 
-/** The 1h…1w buttons. `chosen()` is the range picked; `onChange` runs when another is. */
-export function rangePicker(onChange: () => void, start = 1): { el: HTMLElement; chosen(): [string, number, number] } {
-  let range = start;
-  const choices = RANGES.map(([label], i) =>
-    h(
-      "button",
-      {
-        class: i === range ? "on" : null,
-        type: "button",
-        onclick: () => {
-          range = i;
-          choices.forEach((c, j) => c.classList.toggle("on", j === i));
-          onChange();
-        },
-      },
-      label,
-    ),
+/** The 1h…1w buttons: `value` is the index of the range in RANGES. */
+export function RangePicker({ value, onChange }: { value: number; onChange(index: number): void }) {
+  return (
+    <SegmentedControl
+      selectedId={String(value)}
+      onChange={({ detail }) => onChange(Number(detail.selectedId))}
+      label="Time range"
+      options={RANGES.map(([label], i) => ({ id: String(i), text: label }))}
+    />
   );
-  return { el: h("div", { class: "segmented", role: "group", "aria-label": "Time range" }, choices), chosen: () => RANGES[range] };
 }
 
 /** Every metric asked for (in a namespace, by name…), page after page. */

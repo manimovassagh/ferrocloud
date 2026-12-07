@@ -97,8 +97,9 @@ why.
 
 ## Where it stands
 
-Version 0.14.0: nine services, RDS's databases real servers in containers, and DynamoDB's, CloudWatch's and RDS's own pages in the console. The console's tables (step 2) are to be
-built in React (see the roadmap).
+Version 0.15.0: nine services, RDS's databases real servers in
+containers, and DynamoDB's, CloudWatch's and RDS's own pages in the
+console, which is React with Cloudscape's components.
 
 | Service | What works |
 | --- | --- |
@@ -295,33 +296,40 @@ has the details for working on it.
 
 ### How it's built
 
-**Decided: React with Cloudscape's own components.** Today the console
-is TypeScript with no framework (steps 1 and 2 below). It moves to React
-and TypeScript using Cloudscape's components (`@cloudscape-design/components`,
+React and TypeScript with Cloudscape's own components
+(`@cloudscape-design/components`, `collection-hooks`, `global-styles`,
 Apache-2.0): the tables, forms, side navigation, Actions menus and
 dialogs of the console people know, without building each by hand, and
 with their accessibility and keyboard handling. Why not WebAssembly
 (Rust in the browser): a console is DOM work, which WASM does through
 JavaScript anyway, with a bigger download and a slower build; the
 emulator's speed is in the Rust server, which the CLI and SDKs talk to
-directly. Still bundled by esbuild into committed files built into the
-program, so building and running ferrocloud needs no Node. Cloudscape's
-typeface is replaced by the system font stack (never Amazon Ember).
+directly.
 
-Until that move:
-
-- TypeScript in `console/`, a file per job, no framework.
-- esbuild bundles it into `console/console.js`, which is committed, so
-  building the emulator needs no Node. CI checks the types and that the
-  committed bundle is the one its sources make.
+- Flat files in `console/`, one per page or job, listed in `main.tsx`'s
+  note. Shared pieces in `ui.tsx`: `DataTable` (Cloudscape's table with
+  `useCollection`: filter, sorting by any column, pages, ⚙ columns and
+  page size remembered in `localStorage`, selection), `FormModal`,
+  `confirmDanger`, `PageHeader`.
+- esbuild bundles it into `console/console.js` and `console/console.css`
+  (minified, with the packages' licence comments kept at the end), which
+  are committed, so building the emulator needs no Node. CI checks the
+  types and that the committed bundle is the one its sources make.
 - The Rust program serves `index.html`, `console.css` and `console.js`
-  (built in), and the console reads the admin API and calls the real AWS
+  (built in). There's no server-side rendering: the page reads the admin
+  API (`/_ferrocloud/`) with `fetch`, polling health and the inventory
+  every 2 s and the request log every second, and calls the real AWS
   APIs (signed with dummy credentials) for what it does, so its actions
   show in the request log like any tool's.
+- Pages draw from state: the inventory through one hook
+  (`useConsole()`), what a page loads in its own state. A page never
+  edits the DOM by hand.
 - Routing by the address's `#` (`#/s/s3/<bucket>/<prefix>`,
-  `#/s/sqs/<queue>`, `#/requests`); data refreshed every few seconds and
-  from the event stream.
-- Light and dark, following the system.
+  `#/s/sqs/<queue>`, `#/requests`), the same as before React.
+- Graphs are our own SVG, not Cloudscape's charts.
+- Cloudscape's typeface is replaced by the system font stack
+  (`applyTheme`), and the CSS carries no font files (never Amazon Ember).
+- Light and dark, following the system (`applyMode`).
 
 ### How it looks
 
@@ -355,13 +363,12 @@ Where the line is (agreed, and kept in `console/NOTICE`):
   error, text, number with unit, radio tiles, folding sections);
   anything that can't be undone asks for a typed word (the resource's
   name, `purge`, `empty`).
-- **Step 2** (designed, on the `console-step2` branch; to be built in React): tables with sorting by any
-  column, 50 rows a page, a ⚙ menu for the columns shown (remembered in
-  `localStorage`), row selection (radio or checkboxes, "choose all");
-  **Actions** menus: a bucket (open, copy ARN, empty, delete), chosen
-  objects (download, copy URL, delete many with `DeleteObjects` in
-  batches of 1,000), a queue (open, copy URL, purge, delete); the
-  Create button on Console Home as a drop-down.
+- **Step 2, tables** (0.15.0, with Cloudscape's table in the move to
+  React): every table filters, sorts by any column, shows 50 rows a page,
+  has a ⚙ menu for its columns and page size (remembered in
+  `localStorage`), and chooses rows where something acts on them; the
+  Create button on Console Home is a drop-down. Step 2's Actions menus
+  for buckets, objects and queues are still to come (see the roadmap).
 - **DynamoDB's pages** (0.11.0, built in TypeScript): the tables list
   with Create table (Default/Customize, capacity, global indexes, TTL, a
   tag, and the CLI command for the same table); a table's tabs:
@@ -475,11 +482,11 @@ Each line is an issue here; the roadmap issue links them all.
   with its history, CI, releases on GitHub and GHCR, `ferrocloud start`
   and the install script); Ferrodock without the emulator since its
   1.46.4 (manimovassagh/Ferrodock#421, #428).
-- **Console in React**: the console moves to React with Cloudscape's
-  components (see "How it's built"), keeping what steps 1 and 2 agreed:
-  step 2's tables and Actions menus (on the `console-step2` branch, in
-  plain TypeScript) are built with Cloudscape's table and button
-  dropdown instead of being merged as they are.
+- **Actions menus for S3 and SQS** (the rest of step 2, designed on the
+  `console-step2` branch): a bucket (open, copy ARN, empty, delete),
+  chosen objects (download, copy URL, delete many with `DeleteObjects`
+  in batches of 1,000), a queue (open, copy URL, purge, delete), with
+  Cloudscape's `ButtonDropdown`.
 - **Console steps 3 to 5**: create pages (`#/s/s3/create`,
   `#/s/sqs/create`: Standard/FIFO tiles, configuration with units,
   dead-letter queue, tags, then back to the list with a notice); a
@@ -495,7 +502,8 @@ Each line is an issue here; the roadmap issue links them all.
 
 S3, SQS, IAM, STS; Secrets Manager and SSM Parameter Store (0.9.0);
 DynamoDB and CloudWatch (0.10.0); CloudWatch's console pages (0.12.0);
-the container engine and RDS (0.13.0); RDS's console pages (0.14.0).
+the container engine and RDS (0.13.0); RDS's console pages (0.14.0);
+the console in React with Cloudscape's components (0.15.0).
 
 ### Phase 1: data
 

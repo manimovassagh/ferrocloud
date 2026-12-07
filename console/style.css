@@ -1,0 +1,210 @@
+/* What's ours on top of Cloudscape's components: our tiles and icons,
+   the pins bar, Console Home's panels, graphs, and the few layouts
+   Cloudscape has no component for. Colours follow Cloudscape's tokens
+   (AWS's open-source design system, Apache-2.0: see NOTICE), in light
+   and dark (Cloudscape puts .awsui-dark-mode on the body). */
+
+:root {
+  --nav: #0f1b2a;
+  --nav-2: #192534;
+  --nav-text: #e9ebed;
+  --nav-muted: #8c9bab;
+  --panel: #ffffff;
+  --line: #e9ebed;
+  --text: #000716;
+  --muted: #5f6b7a;
+  --accent: #ff9900;
+  --link: #0972d3;
+  --ok: #037f0c;
+  --bad: #d91515;
+  --warn: #8d6605;
+  --info: #0972d3;
+  --code-bg: #f4f4f4;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+.awsui-dark-mode {
+  --panel: #161d26;
+  --line: #414d5c;
+  --text: #d1d5db;
+  --muted: #8c9bab;
+  --link: #539fe5;
+  --ok: #29ad32;
+  --bad: #eb6f6f;
+  --warn: #ffe347;
+  --info: #539fe5;
+  --code-bg: #0f1b2a;
+}
+
+body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+.icon { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.mono, code { font-family: var(--mono); font-size: 12.5px; }
+.bad { color: var(--bad); }
+.muted { color: var(--muted); }
+.link-like { color: var(--link); font-weight: 700; }
+.tile { display: inline-grid; place-items: center; flex: none; border-radius: 8px; color: #fff; }
+.tile .icon { stroke-width: 1.9; }
+.with-tile { display: inline-flex; align-items: center; gap: 12px; }
+.svc { display: inline-flex; align-items: center; gap: 8px; }
+.svc .tile { border-radius: 5px; }
+.name-cell { display: inline-flex; align-items: center; gap: 8px; }
+.name-cell .icon { color: var(--muted); }
+.name-cell.folder { font-weight: 700; color: var(--link); }
+.name-cell.folder .icon { color: #2e8b57; }
+.drop { position: fixed; inset: 0; z-index: 3000; display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 12%, transparent); backdrop-filter: blur(3px); pointer-events: none; }
+.drop div { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 34px 46px; border: 2px dashed var(--accent); border-radius: 20px; background: var(--panel); color: var(--accent); font-size: 16px; font-weight: 700; }
+.count { color: var(--muted); font-weight: 400; font-size: 12px; }
+pre.code { margin: 0; padding: 12px 14px; background: var(--code-bg); border-radius: 8px; font: 12.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 520px; overflow: auto; }
+
+/* --- The top: Cloudscape's top bar, and our pins under it ---------------- */
+
+#top { position: sticky; top: 0; z-index: 1002; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #29ad32; box-shadow: 0 0 0 3px #29ad3240; }
+.dot.down { background: #ff6a4d; box-shadow: 0 0 0 3px #ff6a4d40; }
+.pins { background: var(--nav-2); color: var(--nav-text); display: flex; align-items: center; gap: 2px; padding: 4px 16px; font-size: 13px; overflow-x: auto; }
+.pins a { display: flex; align-items: center; gap: 7px; padding: 5px 10px; border-radius: 6px; color: inherit; text-decoration: none; white-space: nowrap; }
+.pins a:hover { background: #ffffff12; }
+.pins .tile { border-radius: 4px; }
+.pins .muted { color: var(--nav-muted); }
+.pins .about { margin-left: auto; color: var(--nav-muted); font-size: 12px; white-space: nowrap; padding-left: 12px; }
+.pins .sep { width: 1px; height: 18px; background: #ffffff26; margin: 0 6px; flex: none; }
+
+/* --- Console Home -------------------------------------------------------- */
+
+.health { display: flex; gap: 18px; align-items: center; }
+.health > :last-child { flex: 1; }
+.ring { width: 96px; height: 96px; flex: none; }
+.ring .big { font-weight: 750; fill: var(--text); }
+.ring .small { fill: var(--muted); }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 650; border-radius: 20px; padding: 3px 10px; background: color-mix(in srgb, var(--ok) 11%, transparent); color: var(--ok); }
+.chip i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+
+.figures { display: grid; grid-template-columns: repeat(3, 1fr); margin: -4px -20px -20px; }
+.figures a { display: flex; align-items: center; gap: 12px; padding: 14px 20px; border-top: 1px solid var(--line); border-right: 1px solid var(--line); color: var(--text); text-decoration: none; }
+.figures a:nth-child(3n) { border-right: 0; }
+.figures a:hover { background: color-mix(in srgb, var(--link) 6%, transparent); }
+.figures strong { display: block; font-size: 24px; line-height: 1.1; font-weight: 750; }
+.figures .link-like { font-size: 13px; }
+
+.kpis { display: flex; gap: 26px; margin-bottom: 8px; flex-wrap: wrap; }
+.kpis span { display: block; color: var(--muted); font-size: 12px; }
+.kpis strong { font-size: 22px; font-weight: 750; }
+.kpis .bad strong { color: var(--bad); }
+.legend { display: flex; gap: 16px; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.legend i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+.legend .requests { background: var(--accent); }
+.legend .errors { background: var(--bad); }
+.chart { width: 100%; height: 160px; display: block; }
+.chart .grid-lines line { stroke: var(--line); stroke-width: 1; }
+.chart .area { fill: url(#fill); }
+.chart .requests { fill: none; stroke: var(--accent); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.chart .errors { fill: none; stroke: var(--bad); stroke-width: 2; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+
+.ways { display: grid; gap: 10px; }
+.way { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.way:hover { border-color: var(--accent); }
+.way span { min-width: 0; display: flex; flex-direction: column; }
+.way small, .catalogue small { color: var(--muted); font-size: 12px; }
+.way code { margin-left: auto; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 50%; }
+.way.done code { color: var(--ok); }
+
+.catalogue { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin: -4px -20px -20px; }
+.catalogue section { padding: 4px 20px 16px; border-right: 1px solid var(--line); }
+.catalogue section:last-child { border-right: 0; }
+.catalogue h3 { margin: 8px 0; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.catalogue a { display: flex; align-items: center; gap: 10px; padding: 7px 8px; margin: 0 -8px; border-radius: 8px; color: var(--text); text-decoration: none; }
+.catalogue a:hover { background: color-mix(in srgb, var(--link) 7%, transparent); }
+.catalogue a span { display: flex; flex-direction: column; min-width: 0; }
+.catalogue .badge { margin-left: auto; font-size: 11px; font-weight: 700; color: var(--muted); border: 1px solid var(--line); border-radius: 10px; padding: 1px 7px; }
+.soon { opacity: .45; pointer-events: none; }
+
+/* --- Figures on a resource's page ---------------------------------------- */
+
+.figures-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.figures-row.six { grid-template-columns: repeat(6, 1fr); }
+.figure { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; color: var(--text); text-decoration: none; display: block; }
+a.figure:hover { border-color: var(--link); }
+.figure span { display: block; color: var(--muted); font-size: 12px; }
+.figure strong { font-size: 24px; font-weight: 750; }
+.figure.ok strong { color: var(--ok); }
+.figure.warn strong { color: var(--warn); }
+.figure.info strong { color: var(--info); }
+
+/* --- Graphs: our own SVG, as Cloudscape's charts are a separate package -- */
+
+.graphs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.graph { border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px 10px; background: var(--panel); }
+.graph h3 { margin: 0; font-size: 14px; }
+.graph-about { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+.graph-plot { position: relative; }
+.graph-svg { width: 100%; height: auto; display: block; }
+.graph-svg .rule { stroke: var(--line); stroke-width: 1; }
+.graph-svg .tick { fill: var(--muted); font-size: 10px; }
+.graph-svg .series { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.graph-svg .cursor { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.graph-svg .threshold { stroke: var(--bad); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.graph-tip { position: absolute; top: 4px; display: flex; flex-direction: column; gap: 2px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 20px rgba(0, 7, 22, .15); padding: 6px 10px; font-size: 12px; pointer-events: none; white-space: nowrap; z-index: 2; }
+.graph-tip i, .graph-legend i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; vertical-align: 3px; margin-right: 5px; }
+.graph-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); padding-top: 4px; }
+.graph-empty { height: 150px; display: grid; place-items: center; color: var(--muted); text-align: center; }
+.metric-plot .graph-empty { height: 260px; }
+.spark { width: 120px; height: 28px; display: block; }
+.spark .series { fill: none; stroke-width: 1.5; stroke-linejoin: round; }
+.alarm-figures { display: flex; gap: 28px; margin: 14px 0 12px; }
+.alarm-figures div { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.alarm-figures b { font-size: 32px; line-height: 1.1; }
+.alarm-figures b.ok { color: var(--ok); }
+.alarm-figures b.bad { color: var(--bad); }
+
+/* CloudWatch dashboards: widgets on a 24-column grid. */
+.dashboard { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 16px; }
+.widget { min-width: 0; }
+.widget > .graph { height: 100%; box-sizing: border-box; }
+.markdown h2 { font-size: 18px; margin: 0 0 6px; }
+.markdown h3 { font-size: 15px; margin: 0 0 6px; }
+.markdown p { margin: 0 0 6px; }
+
+@media (max-width: 1100px) {
+  .graphs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dashboard { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dashboard > * { grid-column: auto !important; }
+}
+@media (max-width: 700px) { .graphs, .dashboard { grid-template-columns: 1fr; } }
+
+/* --- Small layouts: fields in a row, forms, code ------------------------- */
+
+.inline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.inline > * { flex: 1 1 140px; min-width: 0; }
+.inline > button, .inline > span:has(> button) { flex: 0 0 auto; }
+.narrow { max-width: 860px; }
+.row-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.grow { flex: 1; }
+.filter-row { display: grid; grid-template-columns: 1.3fr 1fr 0.8fr 1.3fr auto; gap: 8px; align-items: center; }
+table.attributes { width: 100%; border-collapse: collapse; }
+table.attributes th { text-align: left; font-weight: 700; color: var(--muted); font-size: 12px; padding: 0 8px 6px 0; }
+table.attributes td { padding: 4px 8px 4px 0; vertical-align: top; }
+table.attributes td:nth-child(3) { width: 180px; }
+table.attributes td:last-child { width: 110px; white-space: nowrap; padding-top: 8px; }
+.index-form { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 24px; }
+.index-item { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.command { font: 12px/18px var(--mono); word-break: break-all; }
+pre.snippet { padding: 14px 16px; font-size: 13px; line-height: 1.6; margin: 0; }
+.big { font-size: 34px; line-height: 1.1; font-weight: 750; color: var(--link); }
+.level { color: var(--muted); font: 12.5px var(--mono); }
+.level.bad { color: var(--bad); font-weight: 700; }
+ul.notes { margin: 0; padding: 0 0 0 18px; }
+ul.notes li { margin: 6px 0; }
+
+@media (max-width: 700px) {
+  .index-form { grid-template-columns: 1fr; }
+  .filter-row { grid-template-columns: 1fr 1fr; }
+}
+
+/* --- Narrow screens ------------------------------------------------------ */
+
+@media (max-width: 760px) {
+  .figures, .figures-row, .figures-row.six { grid-template-columns: 1fr 1fr; }
+  .figures a:nth-child(3n) { border-right: 1px solid var(--line); }
+  .health { flex-direction: column; align-items: stretch; }
+}

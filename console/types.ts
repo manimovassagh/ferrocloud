@@ -1,6 +1,8 @@
 // What the emulator's own API (/_ferrocloud/) answers, and the shapes
 // the console's pages share.
 
+import type { ReactNode } from "react";
+
 export interface Health {
   status: string;
   version: string;
@@ -72,12 +74,6 @@ export interface Detail {
   response_body: Captured;
 }
 
-/** Called when new data arrives, to bring a page up to date. */
-export type Update = (() => void) | null;
-
-/** A page: draws itself in `main`, and says how to update. */
-export type Page = (main: HTMLElement, arg: string) => Update;
-
 /**
  * What a service with more to show than its listings adds: `open`
  * replaces showing a row's record, `page` draws #/s/<service>/<path>,
@@ -85,7 +81,7 @@ export type Page = (main: HTMLElement, arg: string) => Update;
  */
 export interface Browser {
   open?(item: Item): void;
-  page?(main: HTMLElement, path: string): Update;
+  page?(path: string): ReactNode;
   create?(): void;
   /** What `create` makes, for its button: "bucket". */
   noun?: string;

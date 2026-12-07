@@ -7,8 +7,9 @@ use hyper::StatusCode;
 use crate::server::{Body, Response};
 
 /// Each file: its name under the console's path, its type and content.
-/// `console.js` is built from the TypeScript next to it (`npm run build`)
-/// and committed, so building the emulator needs no Node.
+/// `console.js` and `console.css` are built from the React and TypeScript
+/// next to them (`npm run build`) and committed, so building the emulator
+/// needs no Node.
 const FILES: &[(&str, &str, &str)] = &[
     (
         "",
