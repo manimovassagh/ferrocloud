@@ -422,3 +422,40 @@ tbody tr.chosen { background: var(--info-bg); }
   .filter-row { grid-template-columns: 1fr 1fr; }
 }
 .index-item > button { display: block; margin-left: auto; }
+
+/* --- CloudWatch's pages: Overview, Metrics, Alarms, Dashboards ---------- */
+
+.graph-svg .threshold { stroke: var(--bad); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.spark { width: 120px; height: 28px; display: block; }
+.spark .series { fill: none; stroke-width: 1.5; stroke-linejoin: round; }
+.overview-cards { margin-bottom: 18px; }
+.figures { display: flex; gap: 28px; margin: 14px 0 12px; }
+.figures div { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.figures b { font-size: 32px; line-height: 1.1; }
+.figures b.ok { color: var(--ok); }
+.figures b.bad { color: var(--bad); }
+.firing { display: flex; flex-wrap: wrap; gap: 6px; }
+.firing a { text-decoration: none; }
+.metric-plot .graph-empty { height: 260px; }
+.metrics-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 18px; margin-top: 18px; align-items: start; }
+.namespaces { display: grid; gap: 8px; }
+.namespace { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; cursor: pointer; }
+.namespace small { color: var(--muted); font-size: 12px; }
+.namespace:hover { border-color: var(--link); }
+.namespace.on { border: 2px solid var(--link); padding: 9px 13px; background: color-mix(in srgb, var(--link) 7%, transparent); }
+.alarm-detail { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.alarm-detail > div > p { margin: 8px 0 12px; }
+.dashboard { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 16px; }
+.markdown h2 { font-size: 18px; margin: 0 0 6px; }
+.markdown h3 { font-size: 15px; margin: 0 0 6px; }
+.markdown p { margin: 0 0 6px; }
+.container > .graph-note { padding: 14px 20px 0; }
+.alarm-detail td { white-space: normal; vertical-align: top; }
+td a { color: var(--link); font-weight: 600; text-decoration: none; }
+
+@media (max-width: 1100px) {
+  .dashboard { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dashboard > * { grid-column: auto !important; }
+  .alarm-detail, .metrics-layout { grid-template-columns: 1fr; }
+}
+@media (max-width: 700px) { .dashboard { grid-template-columns: 1fr; } }

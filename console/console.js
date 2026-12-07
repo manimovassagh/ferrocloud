@@ -161,7 +161,7 @@
     iam: { category: "Security and identity", icon: "key", about: "Roles, users and policies" },
     sts: { category: "Security and identity", icon: "badge", about: "Temporary credentials, used by tools" }
   };
-  var PINNED = ["s3", "sqs", "iam"];
+  var PINNED = ["s3", "sqs", "dynamodb", "cloudwatch", "iam"];
   function look(name) {
     return CATALOG[name] || { category: "Other services", icon: "cube", about: "" };
   }
@@ -217,9 +217,9 @@
   function serviceTile(name, size = 40) {
     return tileOf(look(name).icon, category(name).tile, size);
   }
-  function ordered(list) {
+  function ordered(list2) {
     const rank = (name) => CATEGORIES.indexOf(category(name));
-    return [...list].sort((a, b) => rank(a.name) - rank(b.name));
+    return [...list2].sort((a, b) => rank(a.name) - rank(b.name));
   }
   function catalogue(services2) {
     const have = new Set(services2.map((s2) => s2.name));
@@ -292,11 +292,11 @@
       "div",
       { class: "menu-panel" },
       catalogue(services()).map(
-        ({ category: category2, services: list }) => h(
+        ({ category: category2, services: list2 }) => h(
           "section",
           null,
           h("h3", null, category2),
-          list.map(
+          list2.map(
             (s2) => h(
               "a",
               { href: s2.planned ? null : `#/s/${s2.name}`, class: s2.planned ? "soon" : null },
@@ -382,6 +382,21 @@
     document.body.classList.toggle("with-side", Boolean(s2));
     if (!s2) {
       side.replaceChildren();
+      return;
+    }
+    const nav = BROWSERS[s2.name]?.nav;
+    if (nav) {
+      const at = route2.path.split("/")[0];
+      fill(
+        side,
+        h("a", { class: "side-title", href: `#/s/${s2.name}` }, serviceTile(s2.name, 28), h("span", null, s2.title)),
+        nav.map((n) => {
+          const count = n.listing ? s2.listings.find((l) => l.title === n.listing)?.items.length : void 0;
+          return h("a", { href: `#/s/${s2.name}${n.path ? `/${n.path}` : ""}`, class: n.path === at ? "on" : null }, n.label, count != null ? h("span", { class: "count" }, count) : null);
+        }),
+        h("hr"),
+        h("a", { href: "#/requests", onclick: () => state.filter = s2.name }, "Requests to ", s2.title)
+      );
       return;
     }
     const chosen = state.tab[s2.name] ?? 0;
@@ -500,7 +515,9 @@
     const update2 = () => {
       const shown2 = rows();
       keys = shown2.map((r) => r.key);
-      for (const k of [...chosen]) if (!keys.includes(k)) chosen.delete(k);
+      if (!options.keep) {
+        for (const k of [...chosen]) if (!keys.includes(k)) chosen.delete(k);
+      }
       if (!shown2.length) {
         fill(wrap, empty2());
         changed();
@@ -521,6 +538,7 @@
             "tr",
             {
               class: [!$("drawer").hidden && row.key === opened ? "on" : "", chosen.has(row.key) ? "chosen" : ""].join(" ").trim() || null,
+              "data-key": String(row.key),
               onclick: () => {
                 body.querySelectorAll("tr.on").forEach((r) => r.classList.remove("on"));
                 tr.classList.add("on");
@@ -698,6 +716,959 @@
     }
   }
 
+  // graphs.ts
+  var RANGES = [
+    ["1h", 3600, 60],
+    ["3h", 3 * 3600, 60],
+    ["12h", 12 * 3600, 300],
+    ["1d", 86400, 300],
+    ["1w", 7 * 86400, 3600]
+  ];
+  var COLORS = ["#688ae8", "#2ea597", "#c33d69", "#e07941", "#8456ce", "#3184c2", "#b2911c", "#962249"];
+  function dimensionList(d) {
+    return Object.entries(d).map(([Name, Value]) => ({ Name, Value }));
+  }
+  function dimensionsOf(list2) {
+    return Object.fromEntries((list2 ?? []).map((d) => [d.Name, d.Value]));
+  }
+  function dimensionText(d) {
+    return Object.entries(d).map(([k, v]) => `${k}=${v}`).join(", ");
+  }
+  function clock(seconds, long) {
+    const at = new Date(seconds * 1e3);
+    const time2 = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return long ? `${at.toLocaleDateString([], { month: "short", day: "numeric" })} ${time2}` : time2;
+  }
+  function top(max) {
+    if (max <= 0) return 3;
+    const step = 10 ** Math.floor(Math.log10(max / 3));
+    for (const m of [1, 2, 2.5, 5, 10]) if (step * m * 3 >= max) return step * m * 3;
+    return max;
+  }
+  function number(v) {
+    return Math.abs(v) >= 100 || Number.isInteger(v) ? Math.round(v).toLocaleString() : v.toFixed(2);
+  }
+  var SVG = "http://www.w3.org/2000/svg";
+  function s(tag, attributes) {
+    const el = document.createElementNS(SVG, tag);
+    for (const [k, v] of Object.entries(attributes)) el.setAttribute(k, String(v));
+    return el;
+  }
+  function chart(times, lines, long, options = {}) {
+    const [w, ht, left, bottom, upper] = [options.width ?? 360, options.height ?? 150, 34, 18, 8];
+    const values = lines.flatMap((l) => l.values.filter((v) => v != null));
+    if (options.threshold != null) values.push(options.threshold);
+    const max = top(Math.max(0, ...values));
+    const x = (i) => left + (times.length > 1 ? i * (w - left - 4) / (times.length - 1) : 0);
+    const y = (v) => upper + (1 - v / max) * (ht - bottom - upper);
+    const svg = s("svg", { viewBox: `0 0 ${w} ${ht}`, class: "graph-svg", role: "img" });
+    if (options.height) svg.style.height = `${options.height}px`;
+    for (let i = 0; i < 4; i++) {
+      const v = max - i * max / 3;
+      svg.append(s("line", { x1: left, x2: w, y1: y(v), y2: y(v), class: "rule" }));
+      const label = s("text", { x: left - 6, y: y(v) + 3, "text-anchor": "end", class: "tick" });
+      label.textContent = number(v);
+      svg.append(label);
+    }
+    for (let i = 0; i < 5 && times.length > 1; i++) {
+      const at = Math.round(i * (times.length - 1) / 4);
+      const label = s("text", { x: x(at), y: ht - 4, "text-anchor": ["start", "middle", "middle", "middle", "end"][i], class: "tick" });
+      label.textContent = clock(times[at], long);
+      svg.append(label);
+    }
+    for (const line2 of lines) {
+      let d = "";
+      line2.values.forEach((v, i) => {
+        if (v == null) return;
+        d += `${d && line2.values[i - 1] != null ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
+      });
+      if (d) svg.append(s("path", { d, stroke: line2.color, class: "series" }));
+    }
+    if (options.threshold != null) {
+      svg.append(s("line", { x1: left, x2: w, y1: y(options.threshold), y2: y(options.threshold), class: "threshold" }));
+    }
+    const cursor = s("line", { y1: upper, y2: ht - bottom, class: "cursor", visibility: "hidden" });
+    svg.append(cursor);
+    const tip = h("div", { class: "graph-tip", hidden: true });
+    const holder = h("div", { class: "graph-plot" }, svg, tip);
+    svg.addEventListener("mousemove", (e) => {
+      if (!times.length) return;
+      const box = svg.getBoundingClientRect();
+      const at = (e.clientX - box.left) / box.width * w;
+      const i = Math.max(0, Math.min(times.length - 1, Math.round((at - left) / (w - left - 4) * (times.length - 1))));
+      cursor.setAttribute("x1", String(x(i)));
+      cursor.setAttribute("x2", String(x(i)));
+      cursor.setAttribute("visibility", "visible");
+      tip.hidden = false;
+      tip.replaceChildren(
+        h("b", null, clock(times[i], true)),
+        ...lines.map((l) => h("span", null, h("i", { style: `background:${l.color}` }), `${l.label}: `, l.values[i] == null ? "no data" : number(l.values[i])))
+      );
+      const right = x(i) / w * box.width > box.width / 2;
+      tip.style.left = right ? "" : `${x(i) / w * 100 + 2}%`;
+      tip.style.right = right ? `${100 - x(i) / w * 100 + 2}%` : "";
+    });
+    svg.addEventListener("mouseleave", () => {
+      cursor.setAttribute("visibility", "hidden");
+      tip.hidden = true;
+    });
+    return holder;
+  }
+  function sparkline(values, color) {
+    const [w, ht] = [120, 28];
+    const max = Math.max(1e-9, ...values.filter((v) => v != null));
+    let d = "";
+    values.forEach((v, i) => {
+      if (v == null) return;
+      const px = values.length > 1 ? i * w / (values.length - 1) : 0;
+      d += `${d && values[i - 1] != null ? "L" : "M"}${px.toFixed(1)},${(ht - 2 - v / max * (ht - 4)).toFixed(1)}`;
+    });
+    const svg = s("svg", { viewBox: `0 0 ${w} ${ht}`, class: "spark" });
+    if (d) svg.append(s("path", { d, stroke: color, class: "series" }));
+    return svg;
+  }
+  function graphCard(title, about, times, drawn, long, options = {}) {
+    return h(
+      "div",
+      { class: "graph" },
+      h("h3", null, title),
+      h("div", { class: "graph-about" }, about),
+      drawn.length ? chart(times, drawn, long, options) : h("div", { class: "graph-empty" }, "No data yet"),
+      h("div", { class: "graph-legend" }, drawn.map((l) => h("span", null, h("i", { style: `background:${l.color}` }), l.label)))
+    );
+  }
+  async function splitLines(graph) {
+    const split = graph.split;
+    if (!split) return graph.lines ?? [];
+    const found = await cloudwatch("ListMetrics", {
+      Namespace: split.namespace,
+      MetricName: split.metric,
+      Dimensions: dimensionList(split.dimensions)
+    });
+    const values = /* @__PURE__ */ new Set();
+    for (const m of found.Metrics ?? []) {
+      const dims = m.Dimensions ?? [];
+      if (dims.length !== Object.keys(split.dimensions).length + 1) continue;
+      const value = dims.find((d) => d.Name === split.by)?.Value;
+      if (value) values.add(value);
+    }
+    return [...values].sort().slice(0, COLORS.length).map((value) => ({
+      label: value,
+      namespace: split.namespace,
+      metric: split.metric,
+      dimensions: { ...split.dimensions, [split.by]: value },
+      stat: split.stat
+    }));
+  }
+  function periods(span, period) {
+    const end = Math.ceil(Date.now() / 1e3 / period) * period;
+    const start3 = end - span;
+    const times = [];
+    for (let t = start3; t < end; t += period) times.push(t);
+    return { start: start3, end, times };
+  }
+  async function readLines(lines, span, period) {
+    const { start: start3, end, times } = periods(span, period);
+    const results = lines.map(() => /* @__PURE__ */ new Map());
+    for (let from = 0; from < lines.length; from += 500) {
+      const chunk = lines.slice(from, from + 500);
+      const answer = await cloudwatch("GetMetricData", {
+        MetricDataQueries: chunk.map((line2, i) => ({
+          Id: `m${from + i}`,
+          MetricStat: {
+            Metric: { Namespace: line2.namespace, MetricName: line2.metric, Dimensions: dimensionList(line2.dimensions) },
+            Period: period,
+            Stat: line2.stat
+          }
+        })),
+        StartTime: start3,
+        EndTime: end,
+        ScanBy: "TimestampAscending"
+      });
+      for (const r of answer.MetricDataResults ?? []) {
+        const points = results[Number(String(r.Id).slice(1))];
+        (r.Timestamps ?? []).forEach((t, i) => points?.set(Math.round(t), r.Values[i]));
+      }
+    }
+    const values = lines.map((line2, i) => {
+      const none = line2.stat === "Sum" || line2.stat === "SampleCount" ? 0 : null;
+      return times.map((t) => results[i].get(t) ?? none);
+    });
+    return { times, values };
+  }
+  async function read(graphs, span, period) {
+    const all = await Promise.all(graphs.map(splitLines));
+    const { times, values } = await readLines(all.flat(), span, period);
+    let next = 0;
+    const drawn = all.map((lines) => lines.map((line2, l) => ({ label: line2.label, color: COLORS[l % COLORS.length], values: values[next++] })));
+    return { times, drawn };
+  }
+  function rangePicker(onChange, start3 = 1) {
+    let range = start3;
+    const choices = RANGES.map(
+      ([label], i) => h(
+        "button",
+        {
+          class: i === range ? "on" : null,
+          type: "button",
+          onclick: () => {
+            range = i;
+            choices.forEach((c, j) => c.classList.toggle("on", j === i));
+            onChange();
+          }
+        },
+        label
+      )
+    );
+    return { el: h("div", { class: "segmented", role: "group", "aria-label": "Time range" }, choices), chosen: () => RANGES[range] };
+  }
+  async function listMetrics(input) {
+    const out = [];
+    let token;
+    do {
+      const answer = await cloudwatch("ListMetrics", { ...input, ...token ? { NextToken: token } : {} });
+      out.push(...answer.Metrics ?? []);
+      token = answer.NextToken;
+    } while (token);
+    return out;
+  }
+
+  // alarms.ts
+  var OPERATORS = {
+    GreaterThanThreshold: ">",
+    GreaterThanOrEqualToThreshold: "≥",
+    LessThanThreshold: "<",
+    LessThanOrEqualToThreshold: "≤"
+  };
+  function stateLabel(state2) {
+    const [kind, text] = state2 === "ALARM" ? ["bad", "In alarm"] : state2 === "OK" ? ["ok", "OK"] : ["info", "Insufficient data"];
+    return h("span", { class: `status ${kind}` }, text);
+  }
+  function condition(a) {
+    const minutes = Number(a.Period) / 60;
+    const unit = minutes === 1 ? "minute" : `${minutes}-minute periods`;
+    const of = a.DatapointsToAlarm && a.DatapointsToAlarm !== a.EvaluationPeriods ? `${a.DatapointsToAlarm} of ${a.EvaluationPeriods}` : `${a.EvaluationPeriods}`;
+    return `${a.Statistic ?? a.ExtendedStatistic ?? ""} ${OPERATORS[String(a.ComparisonOperator)] ?? a.ComparisonOperator} ${a.Threshold} for ${of} ${unit}`;
+  }
+  function watched(a) {
+    return {
+      label: String(a.MetricName),
+      namespace: String(a.Namespace),
+      metric: String(a.MetricName),
+      dimensions: dimensionsOf(a.Dimensions),
+      stat: String(a.Statistic ?? a.ExtendedStatistic ?? "Average")
+    };
+  }
+  function select(options, chosen = options[0]?.[0]) {
+    return h("select", { class: "input" }, options.map(([value, label]) => h("option", { value, selected: value === chosen }, label)));
+  }
+  function createAlarm(target, done, existing) {
+    const metric = select(target.metrics.map((m, i) => [String(i), `${m.label} (${m.stat})`]));
+    const operator = select(Object.entries(OPERATORS), existing ? String(existing.ComparisonOperator) : void 0);
+    const threshold = textInput({ value: existing ? String(existing.Threshold) : "1" });
+    const minutes = textInput({ value: existing ? String(existing.EvaluationPeriods) : "1" });
+    const slug = (label) => label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    const name = textInput({ value: existing ? String(existing.AlarmName) : `${target.prefix}-${slug(target.metrics[0]?.label ?? "alarm")}`, mono: true });
+    if (existing) name.readOnly = true;
+    metric.addEventListener("change", () => {
+      name.value = `${target.prefix}-${slug(target.metrics[Number(metric.value)].label)}`;
+    });
+    const period = existing ? Number(existing.Period) : 60;
+    const thresholdField = field("Threshold", h("div", { class: "inline" }, operator, threshold));
+    const minutesField = field("For", h("div", { class: "inline" }, minutes, h("span", { class: "muted" }, period === 60 ? "minutes in a row" : `periods of ${period / 60} minutes in a row`)));
+    const open = dialog({
+      title: existing ? `Edit alarm ${existing.AlarmName}` : "Create alarm",
+      body: [
+        field("Metric", metric).el,
+        thresholdField.el,
+        minutesField.el,
+        field("Alarm name", name, { constraint: "Unique in the account. Its actions are kept; with no SNS here yet, nothing is sent." }).el
+      ],
+      action: existing ? "Save" : "Create alarm",
+      confirm: async () => {
+        const line2 = target.metrics[Number(metric.value)];
+        const percentile = /^p\d/.test(line2.stat);
+        await cloudwatch("PutMetricAlarm", {
+          ...existing ? {
+            AlarmDescription: existing.AlarmDescription,
+            DatapointsToAlarm: existing.DatapointsToAlarm,
+            TreatMissingData: existing.TreatMissingData,
+            AlarmActions: existing.AlarmActions,
+            OKActions: existing.OKActions,
+            InsufficientDataActions: existing.InsufficientDataActions
+          } : { TreatMissingData: "notBreaching" },
+          AlarmName: name.value.trim(),
+          Namespace: line2.namespace,
+          MetricName: line2.metric,
+          Dimensions: dimensionList(line2.dimensions),
+          ...percentile ? { ExtendedStatistic: line2.stat } : { Statistic: line2.stat },
+          Period: period,
+          EvaluationPeriods: Number(minutes.value),
+          Threshold: Number(threshold.value),
+          ComparisonOperator: operator.value
+        });
+        notice(existing ? `Saved alarm ${name.value.trim()}` : `Created alarm ${name.value.trim()}`);
+        done();
+      }
+    });
+    const check = () => {
+      const t = threshold.value.trim() !== "" && Number.isFinite(Number(threshold.value));
+      const m = /^\d+$/.test(minutes.value.trim()) && Number(minutes.value) >= 1;
+      thresholdField.error(t ? null : "A number.");
+      minutesField.error(m ? null : "A whole number, 1 or more.");
+      open.enable(t && m && name.value.trim() !== "");
+    };
+    [threshold, minutes, name].forEach((input) => input.addEventListener("input", check));
+  }
+  function setState(a, done) {
+    const state2 = select([
+      ["ALARM", "In alarm"],
+      ["OK", "OK"],
+      ["INSUFFICIENT_DATA", "Insufficient data"]
+    ]);
+    const reason = textInput({ value: "Set from the console" });
+    dialog({
+      title: `Set the state of ${a.AlarmName}`,
+      body: [field("State", state2, { hint: "Kept until the alarm is next worked out against its data, as SetAlarmState does." }).el, field("Reason", reason).el],
+      action: "Set state",
+      confirm: async () => {
+        await cloudwatch("SetAlarmState", { AlarmName: a.AlarmName, StateValue: state2.value, StateReason: reason.value || "Set from the console" });
+        notice(`${a.AlarmName} is now ${state2.selectedOptions[0].textContent}`);
+        done();
+      }
+    });
+  }
+  var FILTERS = [
+    ["", "All"],
+    ["ALARM", "In alarm"],
+    ["OK", "OK"],
+    ["INSUFFICIENT_DATA", "Insufficient data"]
+  ];
+  function alarmsPage(main, opened) {
+    let alarms = [];
+    let shown2 = "";
+    let chosen = opened;
+    const filters = FILTERS.map(
+      ([value, label]) => h(
+        "button",
+        {
+          type: "button",
+          class: value === shown2 ? "on" : null,
+          onclick: () => {
+            shown2 = value;
+            filters.forEach((b, i) => b.classList.toggle("on", FILTERS[i][0] === value));
+            list2.update();
+          }
+        },
+        label
+      )
+    );
+    const remove = iconButton("trash", "Delete", () => {
+      const names = list2.selected().map(String);
+      confirmDanger({
+        title: names.length === 1 ? `Delete alarm ${names[0]}?` : `Delete ${names.length} alarms?`,
+        warning: "The alarms and their history are deleted.",
+        typeName: names.length > 1 ? "delete" : void 0,
+        action: "Delete",
+        run: async () => {
+          await cloudwatch("DeleteAlarms", { AlarmNames: names });
+          notice(names.length === 1 ? `Deleted alarm ${names[0]}` : `Deleted ${names.length} alarms`);
+          if (names.includes(chosen)) chosen = "";
+          await load();
+        }
+      });
+    });
+    remove.disabled = true;
+    const list2 = table(
+      ["Name", "State", "Metric", "Condition", "Last change"],
+      () => alarms.filter((a) => !shown2 || a.StateValue === shown2).map((a) => ({
+        key: String(a.AlarmName),
+        cells: [
+          String(a.AlarmName),
+          stateLabel(String(a.StateValue)),
+          `${a.Namespace} · ${a.MetricName}${a.Dimensions?.length ? ` · ${dimensionText(dimensionsOf(a.Dimensions))}` : ""}`,
+          condition(a),
+          new Date(Number(a.StateUpdatedTimestamp) * 1e3).toLocaleString()
+        ],
+        mono: [2],
+        open: () => {
+          chosen = String(a.AlarmName);
+          history.replaceState(null, "", `#/s/cloudwatch/alarms/${encodeURIComponent(chosen)}`);
+          void detail();
+        }
+      })),
+      () => alarms.length ? empty("No alarms in this state") : empty("No alarms yet", "An alarm watches a metric and changes state when it crosses a threshold. Choose a metric to watch on the Metrics page, or:", "aws cloudwatch put-metric-alarm --alarm-name … --namespace … --metric-name …"),
+      {
+        select: true,
+        onSelect: (keys) => {
+          remove.disabled = !keys.length;
+        }
+      }
+    );
+    const count = h("span", { class: "count" }, " (0)");
+    const below = h("div");
+    async function detail() {
+      const a = alarms.find((x) => x.AlarmName === chosen);
+      if (!a) {
+        below.replaceChildren();
+        return;
+      }
+      const period = Number(a.Period) || 60;
+      const span = Math.max(30, Number(a.EvaluationPeriods) * 3) * period;
+      const [data, past] = await Promise.all([
+        readLines([watched(a)], span, period).catch(() => null),
+        cloudwatch("DescribeAlarmHistory", { AlarmName: chosen, MaxRecords: 20 }).catch(() => ({}))
+      ]);
+      if (chosen !== a.AlarmName) return;
+      const graph = data ? graphCard(
+        `${a.MetricName}${a.Dimensions?.length ? ` · ${a.Dimensions.map((d) => d.Value).join(", ")}` : ""}`,
+        `${a.Statistic ?? a.ExtendedStatistic} per ${period === 60 ? "minute" : `${period / 60} minutes`}, and the threshold (red)`,
+        data.times,
+        [{ label: String(a.MetricName), color: "#c33d69", values: data.values[0] }],
+        span > 86400,
+        { threshold: Number(a.Threshold), width: 560 }
+      ) : empty("Couldn't read the metric");
+      const items = past.AlarmHistoryItems ?? [];
+      below.replaceChildren(
+        container(
+          chosen,
+          {
+            actions: [
+              button("Set state…", () => setState(a, () => void load())),
+              button("Edit", () => createAlarm({ prefix: "", metrics: [watched(a)] }, () => void load(), a))
+            ]
+          },
+          h(
+            "div",
+            { class: "body alarm-detail" },
+            h("div", null, stateLabel(String(a.StateValue)), h("p", { class: "muted" }, String(a.StateReason ?? "")), graph),
+            h(
+              "div",
+              null,
+              h("h3", { class: "sub" }, "History"),
+              items.length ? h(
+                "table",
+                { class: "attributes" },
+                h(
+                  "tbody",
+                  null,
+                  items.map(
+                    (i) => h("tr", null, h("td", { class: "mono" }, new Date(Number(i.Timestamp) * 1e3).toLocaleTimeString()), h("td", null, i.HistoryItemType), h("td", null, i.HistorySummary))
+                  )
+                )
+              ) : h("p", { class: "muted" }, "Nothing yet.")
+            )
+          )
+        )
+      );
+    }
+    async function load() {
+      try {
+        const answer = await cloudwatch("DescribeAlarms", { MaxRecords: 100 });
+        alarms = answer.MetricAlarms ?? [];
+      } catch (e) {
+        notice(e.message, "bad");
+      }
+      count.textContent = ` (${alarms.length})`;
+      list2.update();
+      await detail();
+    }
+    const panel = container(
+      "Alarms",
+      {
+        actions: [
+          h("div", { class: "segmented", role: "group", "aria-label": "State" }, filters),
+          remove,
+          iconButton("plus", "Create alarm", () => {
+            location.hash = "#/s/cloudwatch/metrics";
+            notice("Choose the metric to watch, then Create alarm");
+          }, "primary")
+        ]
+      },
+      h("p", { class: "muted graph-note" }, "Worked out every 10 seconds against the data, the way CloudWatch does."),
+      list2.el
+    );
+    panel.querySelector("h2")?.append(count);
+    main.replaceChildren(crumbs(["CloudWatch", "#/s/cloudwatch"], ["Alarms", null]), heading("Alarms", "Each one watches a metric and changes state when it crosses its threshold."), panel, below);
+    void load();
+    let loaded = Date.now();
+    return () => {
+      if (Date.now() - loaded > 1e4 && main.contains(panel)) {
+        loaded = Date.now();
+        void load();
+      }
+    };
+  }
+
+  // dashboards.ts
+  function widgetLines(properties) {
+    const out = [];
+    let before = [];
+    for (const row of properties.metrics ?? []) {
+      if (!Array.isArray(row)) continue;
+      const options = typeof row[row.length - 1] === "object" ? row[row.length - 1] : {};
+      let parts = row.filter((p) => typeof p === "string");
+      if (parts[0] === "...") {
+        const rest = parts.slice(1);
+        parts = [...before.slice(0, Math.max(0, before.length - rest.length)), ...rest];
+      }
+      parts = parts.map((p, i) => p === "." ? before[i] ?? p : p);
+      before = parts;
+      if (options.expression || options.visible === false || parts.length < 2) continue;
+      const [namespace, metric, ...pairs] = parts;
+      const dimensions = {};
+      for (let i = 0; i + 1 < pairs.length; i += 2) dimensions[pairs[i]] = pairs[i + 1];
+      out.push({
+        label: String(options.label ?? (pairs.length ? `${metric} · ${pairs.filter((_, i) => i % 2).join(", ")}` : metric)),
+        namespace,
+        metric,
+        dimensions,
+        stat: String(options.stat ?? properties.stat ?? "Average")
+      });
+    }
+    return out;
+  }
+  function markdown(text) {
+    return h(
+      "div",
+      { class: "markdown" },
+      text.split("\n").map((line2) => {
+        const heading2 = /^(#{1,3})\s+(.*)$/.exec(line2);
+        return heading2 ? h(heading2[1].length === 1 ? "h2" : "h3", null, heading2[2]) : line2.trim() ? h("p", null, line2) : null;
+      })
+    );
+  }
+  function list(main) {
+    let rows = [];
+    const shown2 = table(
+      ["Name", "Last changed", "Size"],
+      () => rows.map((d) => ({
+        key: String(d.DashboardName),
+        cells: [String(d.DashboardName), new Date(Number(d.LastModified) * 1e3).toLocaleString(), `${Number(d.Size ?? 0).toLocaleString()} bytes`],
+        open: () => location.hash = `#/s/cloudwatch/dashboards/${encodeURIComponent(String(d.DashboardName))}`
+      })),
+      () => empty("No dashboards yet", "Choose metrics on the Metrics page and add them to one, or put one from your code:", "aws cloudwatch put-dashboard --dashboard-name shop --dashboard-body file://dashboard.json")
+    );
+    const count = h("span", { class: "count" }, " (0)");
+    const panel = container("Dashboards", { actions: [iconButton("chart", "Choose metrics", () => location.hash = "#/s/cloudwatch/metrics")] }, shown2.el);
+    panel.querySelector("h2")?.append(count);
+    main.replaceChildren(crumbs(["CloudWatch", "#/s/cloudwatch"], ["Dashboards", null]), heading("Dashboards", "Graphs of chosen metrics, kept together."), panel);
+    void (async () => {
+      try {
+        rows = (await cloudwatch("ListDashboards", {})).DashboardEntries ?? [];
+      } catch (e) {
+        notice(e.message, "bad");
+      }
+      count.textContent = ` (${rows.length})`;
+      shown2.update();
+    })();
+    return () => {
+    };
+  }
+  function dashboard(main, name) {
+    const picker = rangePicker(() => void draw());
+    const grid = h("div", { class: "dashboard" });
+    let body = {};
+    let source = "";
+    let loaded = 0;
+    async function draw() {
+      loaded = Date.now();
+      const widgets = [...body.widgets ?? []].sort((a, b) => Number(a.y ?? 0) - Number(b.y ?? 0) || Number(a.x ?? 0) - Number(b.x ?? 0));
+      const [, span, period] = picker.chosen();
+      const lines = widgets.map((w) => w.type === "metric" ? widgetLines(w.properties ?? {}) : []);
+      let values = [];
+      let times = [];
+      try {
+        ({ times, values } = await readLines(lines.flat(), span, period));
+      } catch (e) {
+        notice(e.message, "bad");
+      }
+      let next = 0;
+      grid.replaceChildren(
+        ...widgets.map((w, i) => {
+          const span24 = Math.min(24, Math.max(3, Number(w.width ?? 6)));
+          const style = `grid-column: span ${span24}`;
+          const p = w.properties ?? {};
+          if (w.type === "text") return h("div", { class: "graph text-widget", style }, markdown(String(p.markdown ?? "")));
+          if (w.type !== "metric") return h("div", { class: "graph", style }, h("h3", null, p.title ?? w.type), h("div", { class: "graph-empty" }, `A ${w.type} widget: not drawn here yet`));
+          const drawn = lines[i].map((l, k) => ({ label: `${l.label}${lines[i].some((o) => o.stat !== l.stat) ? ` (${l.stat})` : ""}`, color: COLORS[k % COLORS.length], values: values[next++] ?? [] }));
+          const about = [...new Set(lines[i].map((l) => l.namespace))].join(", ") + ` · ${[...new Set(lines[i].map((l) => l.stat))].join(", ")}`;
+          const card = graphCard(p.title ?? lines[i][0]?.metric ?? "Graph", about, times, drawn, span > 86400, { width: span24 * 45 });
+          card.setAttribute("style", style);
+          return card;
+        })
+      );
+      if (!widgets.length) grid.replaceChildren(empty("This dashboard has no widgets", "Add graphs from the Metrics page."));
+    }
+    async function load() {
+      try {
+        const answer = await cloudwatch("GetDashboard", { DashboardName: name });
+        source = String(answer.DashboardBody ?? "{}");
+        body = JSON.parse(source);
+      } catch (e) {
+        grid.replaceChildren(empty("Couldn't read the dashboard", e.message));
+        return;
+      }
+      await draw();
+    }
+    main.replaceChildren(
+      crumbs(["CloudWatch", "#/s/cloudwatch"], ["Dashboards", "#/s/cloudwatch/dashboards"], [name, null]),
+      heading(
+        name,
+        ["A dashboard put with ", h("code", null, "put-dashboard"), ": its metric widgets drawn as graphs."],
+        picker.el,
+        iconButton("refresh", "Refresh", () => void load()),
+        button("View source", () => openDrawer(name, h("pre", null, JSON.stringify(JSON.parse(source || "{}"), null, 2)))),
+        iconButton(
+          "trash",
+          "Delete",
+          () => confirmDanger({
+            title: `Delete dashboard ${name}?`,
+            warning: "The dashboard is deleted; the metrics it shows are kept.",
+            typeName: name,
+            action: "Delete",
+            run: async () => {
+              await cloudwatch("DeleteDashboards", { DashboardNames: [name] });
+              notice(`Deleted dashboard ${name}`);
+              location.hash = "#/s/cloudwatch/dashboards";
+            }
+          })
+        )
+      ),
+      grid
+    );
+    void load();
+    return () => {
+      if (Date.now() - loaded > 15e3 && main.contains(grid)) void draw();
+    };
+  }
+  function dashboardsPage(main, name) {
+    return name ? dashboard(main, name) : list(main);
+  }
+
+  // metrics.ts
+  var STATS = ["Sum", "Average", "Minimum", "Maximum", "SampleCount", "p50", "p90", "p99"];
+  var ROWS = 50;
+  var MOST = COLORS.length;
+  function natural(name) {
+    return /latency|time|duration|age|size|bytes|utilization|percent/i.test(name) ? "Average" : "Sum";
+  }
+  function metricsPage(main, opened) {
+    let all = [];
+    let namespace = opened;
+    const chosen = [];
+    const stat = h("select", { class: "input", "aria-label": "Statistic" }, h("option", { value: "" }, "Statistic: each its own"), STATS.map((s2) => h("option", { value: s2 }, s2)));
+    const picker = rangePicker(() => void draw());
+    const find = filterBox(() => list2.update(), "Find by name or dimension");
+    const plot = h("div", { class: "metric-plot" });
+    const legend = h("div", { class: "graph-legend" });
+    const spaces = h("div", { class: "namespaces" });
+    const listTitle = h("h2");
+    const alarmButton = iconButton("bell", "Create alarm", () => alarm());
+    const dashButton = iconButton("grid", "Add to dashboard", () => addToDashboard());
+    const lines = () => chosen.map((key) => all.find((m) => m.key === key)).filter((m) => Boolean(m)).map((m) => ({
+      label: `${m.name}${Object.keys(m.dimensions).length ? ` · ${Object.values(m.dimensions).join(", ")}` : ""}`,
+      namespace: m.namespace,
+      metric: m.name,
+      dimensions: m.dimensions,
+      stat: stat.value || natural(m.name)
+    }));
+    async function draw() {
+      const shown2 = lines();
+      alarmButton.disabled = dashButton.disabled = !shown2.length;
+      if (!shown2.length) {
+        plot.replaceChildren(empty("Choose metrics to graph", "Tick one or more in the list below: they're drawn here together."));
+        legend.replaceChildren();
+        return;
+      }
+      const [, span, period] = picker.chosen();
+      try {
+        const { times, values } = await readLines(shown2, span, period);
+        const drawn = shown2.map((l, i) => ({ label: `${l.label} (${l.stat})`, color: COLORS[i % COLORS.length], values: values[i] }));
+        plot.replaceChildren(chart(times, drawn, span > 86400, { width: 1e3, height: 260 }));
+        legend.replaceChildren(...drawn.map((d) => h("span", null, h("i", { style: `background:${d.color}` }), d.label)));
+      } catch (e) {
+        plot.replaceChildren(empty("Couldn't read the metrics", e.message));
+      }
+    }
+    const inSpace = () => all.filter((m) => m.namespace === namespace);
+    const list2 = table(
+      ["Metric", "Dimensions"],
+      () => {
+        const text = find.value.trim().toLowerCase();
+        return inSpace().filter((m) => !text || `${m.name} ${dimensionText(m.dimensions)}`.toLowerCase().includes(text)).sort((a, b) => Number(chosen.includes(b.key)) - Number(chosen.includes(a.key))).slice(0, ROWS).map((m) => ({
+          key: m.key,
+          cells: [m.name, dimensionText(m.dimensions) || "-"],
+          mono: [1],
+          open: () => toggle(m.key)
+        }));
+      },
+      () => all.length ? empty("No metrics match") : empty("No metrics yet", "Every request to ferrocloud makes some; your code can put its own:", "aws cloudwatch put-metric-data --namespace MyApp --metric-name Signups --value 1"),
+      {
+        select: true,
+        // Finding other metrics keeps the chosen ones on the graph.
+        keep: true,
+        onSelect: (keys) => {
+          const now = keys.map(String);
+          for (const k of [...chosen]) if (!now.includes(k)) chosen.splice(chosen.indexOf(k), 1);
+          for (const k of now) if (!chosen.includes(k)) chosen.push(k);
+          if (chosen.length > MOST) notice(`The graph shows the first ${MOST} chosen`);
+          chosen.splice(MOST);
+          void draw();
+        }
+      }
+    );
+    function toggle(key) {
+      list2.el.querySelector(`tr[data-key="${CSS.escape(key)}"] td.pick input`)?.click();
+    }
+    function spacesView() {
+      const counts2 = /* @__PURE__ */ new Map();
+      for (const m of all) counts2.set(m.namespace, (counts2.get(m.namespace) ?? 0) + 1);
+      const names = [...counts2.keys()].sort((a, b) => a === "ferrocloud" ? -1 : b === "ferrocloud" ? 1 : a.localeCompare(b));
+      if (!names.includes(namespace)) namespace = names[0] ?? "";
+      spaces.replaceChildren(
+        ...names.map(
+          (n) => h(
+            "button",
+            {
+              type: "button",
+              class: `namespace${n === namespace ? " on" : ""}`,
+              onclick: () => {
+                namespace = n;
+                history.replaceState(null, "", `#/s/cloudwatch/metrics/${encodeURIComponent(n)}`);
+                spacesView();
+                list2.update();
+              }
+            },
+            h("b", null, n),
+            h("small", null, `${counts2.get(n)} metrics`)
+          )
+        )
+      );
+      listTitle.replaceChildren(namespace || "Metrics", h("span", { class: "count" }, ` (${inSpace().length})`));
+    }
+    async function load() {
+      try {
+        const found = await listMetrics({});
+        all = found.map((m) => {
+          const dimensions = dimensionsOf(m.Dimensions);
+          return { key: `${m.Namespace}|${m.MetricName}|${dimensionText(dimensions)}`, namespace: String(m.Namespace), name: String(m.MetricName), dimensions };
+        }).sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
+      } catch (e) {
+        notice(e.message, "bad");
+      }
+      spacesView();
+      list2.update();
+    }
+    function alarm() {
+      const shown2 = lines();
+      const first = all.find((m) => m.key === chosen[0]);
+      const prefix = first ? (Object.values(first.dimensions).pop() ?? first.namespace).toLowerCase().replace(/[^a-z0-9]+/g, "-") : "alarm";
+      createAlarm({ prefix, metrics: shown2 }, () => location.hash = "#/s/cloudwatch/alarms");
+    }
+    async function addToDashboard() {
+      const shown2 = lines();
+      let names = [];
+      try {
+        names = ((await cloudwatch("ListDashboards", {})).DashboardEntries ?? []).map((d) => String(d.DashboardName));
+      } catch {
+        names = [];
+      }
+      const which = h("select", { class: "input" }, names.map((n) => h("option", { value: n }, n)), h("option", { value: "" }, "A new dashboard…"));
+      const fresh = textInput({ value: names.length ? "" : "my-dashboard", mono: true });
+      const freshField = field("New dashboard's name", fresh);
+      freshField.el.hidden = names.length > 0;
+      which.addEventListener("change", () => freshField.el.hidden = which.value !== "");
+      const title = textInput({ value: shown2.length === 1 ? shown2[0].label : `${shown2[0].metric} and ${shown2.length - 1} more` });
+      dialog({
+        title: "Add to dashboard",
+        body: [field("Dashboard", which).el, freshField.el, field("Graph's title", title).el],
+        action: "Add",
+        confirm: async () => {
+          const name = which.value || fresh.value.trim();
+          if (!name) throw new Error("Give the new dashboard a name.");
+          let body = { widgets: [] };
+          if (which.value) body = JSON.parse((await cloudwatch("GetDashboard", { DashboardName: name })).DashboardBody ?? "{}");
+          body.widgets = body.widgets ?? [];
+          const y = body.widgets.reduce((m, w) => Math.max(m, Number(w.y ?? 0) + Number(w.height ?? 6)), 0);
+          const [, , period] = picker.chosen();
+          body.widgets.push({
+            type: "metric",
+            x: body.widgets.length % 3 * 8,
+            y,
+            width: 8,
+            height: 6,
+            properties: {
+              title: title.value || shown2[0].label,
+              region: state.health?.region ?? "us-east-1",
+              period,
+              stat: shown2[0].stat,
+              metrics: shown2.map((l) => [l.namespace, l.metric, ...Object.entries(l.dimensions).flat(), ...l.stat !== shown2[0].stat ? [{ stat: l.stat }] : []])
+            }
+          });
+          await cloudwatch("PutDashboard", { DashboardName: name, DashboardBody: JSON.stringify(body) });
+          notice(`Added to dashboard ${name}`);
+          location.hash = `#/s/cloudwatch/dashboards/${encodeURIComponent(name)}`;
+        }
+      });
+    }
+    stat.addEventListener("change", () => void draw());
+    const graphPanel = container(
+      "Graph",
+      { actions: [stat, picker.el, iconButton("refresh", "Refresh", () => void draw())] },
+      h("div", { class: "body" }, plot, legend)
+    );
+    const listPanel = h(
+      "section",
+      { class: "container" },
+      h("header", null, listTitle, h("div", { class: "actions" }, find)),
+      list2.el,
+      h("p", { class: "muted graph-note" }, `Up to ${ROWS} shown; find by name or dimension for the rest.`)
+    );
+    main.replaceChildren(
+      crumbs(["CloudWatch", "#/s/cloudwatch"], ["Metrics", null]),
+      heading("Metrics", ["Every metric ferrocloud keeps: its own, the services', and what your code puts with ", h("code", null, "put-metric-data"), "."], dashButton, alarmButton),
+      graphPanel,
+      h("div", { class: "metrics-layout" }, container("Namespaces", {}, h("div", { class: "body" }, spaces)), listPanel)
+    );
+    void load().then(() => draw());
+    return () => {
+    };
+  }
+
+  // cloudwatch.ts
+  function resourceHref(svc, resource) {
+    const r = encodeURIComponent(resource);
+    if (svc === "dynamodb") return `#/s/dynamodb/${r}/monitoring`;
+    if (svc === "s3") return `#/s/s3/${r}/`;
+    if (svc === "sqs") return `#/s/sqs/${r}`;
+    return null;
+  }
+  var own = (metric, dimensions, stat) => ({ label: metric, namespace: "ferrocloud", metric, dimensions, stat });
+  function total(lines) {
+    const out = [];
+    for (const values of lines) values.forEach((v, i) => out[i] = (out[i] ?? 0) + (v ?? 0));
+    return out;
+  }
+  var sum = (values) => values.reduce((a, v) => a + (v ?? 0), 0);
+  function overview(main) {
+    const picker = rangePicker(() => void load());
+    const cards = h("div", { class: "graphs overview-cards" });
+    const services2 = h("div");
+    const resources2 = h("div");
+    let loaded = 0;
+    async function load() {
+      loaded = Date.now();
+      const [, span, period] = picker.chosen();
+      try {
+        const [metrics, alarms] = await Promise.all([listMetrics({ Namespace: "ferrocloud", MetricName: "Requests" }), cloudwatch("DescribeAlarms", { MaxRecords: 100 })]);
+        const names = (n) => metrics.map((m) => m.Dimensions ?? []).filter((d) => d.length === n && d.some((x) => x.Name === "Service") && (n === 1 || d.some((x) => x.Name === "Resource")));
+        const svcs = [...new Set(names(1).map((d) => d[0].Value))].sort();
+        const pairs = names(2).map((d) => [d.find((x) => x.Name === "Service")?.Value, d.find((x) => x.Name === "Resource")?.Value]);
+        const lines = svcs.flatMap((s2) => [own("Requests", { Service: s2 }, "Sum"), own("Errors", { Service: s2 }, "Sum"), own("Latency", { Service: s2 }, "Average")]);
+        const { times, values } = await readLines(lines, span, period);
+        const of = (i, k) => values[i * 3 + k];
+        const requests = total(svcs.map((_, i) => of(i, 0)));
+        const errors = total(svcs.map((_, i) => of(i, 1)));
+        const whole = pairs.flatMap(([s2, r]) => [own("Requests", { Service: s2, Resource: r }, "Sum"), own("Errors", { Service: s2, Resource: r }, "Sum")]);
+        const counted = whole.length ? (await readLines(whole, span, span)).values : [];
+        const all = alarms.MetricAlarms ?? [];
+        const by = (state2) => all.filter((a) => a.StateValue === state2);
+        const firing = by("ALARM");
+        cards.replaceChildren(
+          h(
+            "div",
+            { class: "graph" },
+            h("h3", null, "Alarms"),
+            h("div", { class: "graph-about" }, "Right now"),
+            h(
+              "div",
+              { class: "figures" },
+              h("div", null, h("span", { class: "muted" }, "In alarm"), h("b", { class: firing.length ? "bad" : null }, firing.length)),
+              h("div", null, h("span", { class: "muted" }, "OK"), h("b", { class: "ok" }, by("OK").length)),
+              h("div", null, h("span", { class: "muted" }, "Insufficient data"), h("b", null, by("INSUFFICIENT_DATA").length))
+            ),
+            firing.length ? h("div", { class: "firing" }, firing.slice(0, 3).map((a) => h("a", { href: `#/s/cloudwatch/alarms/${encodeURIComponent(a.AlarmName)}`, class: "status bad" }, a.AlarmName))) : h("p", { class: "muted" }, all.length ? "Nothing in alarm." : "No alarms yet.")
+          ),
+          graphCard("Requests", "Per period, all services", times, [{ label: "Requests", color: COLORS[0], values: requests }], span > 86400),
+          graphCard("Errors", "Per period: 4xx and 5xx", times, [{ label: "Errors", color: COLORS[2], values: errors }], span > 86400)
+        );
+        const rows = svcs.map((s2, i) => {
+          const req = sum(of(i, 0));
+          const err = sum(of(i, 1));
+          const weighted = of(i, 2).reduce((a, v, t) => a + (v ?? 0) * (of(i, 0)[t] ?? 0), 0);
+          return { s: s2, req, err, latency: req ? weighted / req : null, i };
+        });
+        const serviceTable = table(
+          ["Service", "Requests", "", "Error rate", "", "Latency (average)"],
+          () => rows.map((r) => ({
+            key: r.s,
+            cells: [
+              h("a", { href: `#/s/${r.s}` }, service(r.s)?.title ?? r.s),
+              r.req.toLocaleString(),
+              sparkline(of(r.i, 0), COLORS[0]),
+              h("span", { class: r.req && r.err / r.req > 0.01 ? "bad" : null }, r.req ? `${(r.err / r.req * 100).toFixed(1)}%` : "-"),
+              sparkline(of(r.i, 1), COLORS[2]),
+              r.latency == null ? "-" : `${number(r.latency)} ms`
+            ],
+            open: () => location.hash = `#/s/${r.s}`
+          })),
+          () => empty("No requests yet", "Every request to ferrocloud is counted here as it happens.")
+        );
+        services2.replaceChildren(
+          container("Services", {}, h("p", { class: "muted graph-note" }, `Requests, errors and latency over the last ${picker.chosen()[0]}. Open one for its own pages.`), serviceTable.el)
+        );
+        const busiest = pairs.map(([s2, r], i) => ({ s: s2, r, req: sum(counted[i * 2] ?? []), err: sum(counted[i * 2 + 1] ?? []) })).filter((x) => x.req > 0).sort((a, b) => b.req - a.req).slice(0, 10);
+        const resourceTable = table(
+          ["Service", "Resource", "Requests", "Error rate"],
+          () => busiest.map((x) => {
+            const href = resourceHref(x.s, x.r);
+            return {
+              key: `${x.s}/${x.r}`,
+              cells: [service(x.s)?.title ?? x.s, href ? h("a", { href }, x.r) : x.r, x.req.toLocaleString(), `${(x.err / x.req * 100).toFixed(1)}%`],
+              open: () => {
+                if (href) location.hash = href;
+              }
+            };
+          }),
+          () => empty("No resources used yet", "Buckets, queues and tables show here once requests name them.")
+        );
+        resources2.replaceChildren(
+          container("Busiest resources", {}, h("p", { class: "muted graph-note" }, "Buckets, queues and tables by requests. Open one for its Monitoring."), resourceTable.el)
+        );
+      } catch (e) {
+        cards.replaceChildren(empty("Couldn't read the metrics", e.message));
+      }
+    }
+    main.replaceChildren(
+      crumbs(["CloudWatch", "#/s/cloudwatch"], ["Overview", null]),
+      heading("Overview", "How much each service worked, and how well: every request to ferrocloud is counted as it happens.", picker.el, iconButton("refresh", "Refresh", () => void load())),
+      cards,
+      services2,
+      resources2
+    );
+    void load();
+    return () => {
+      if (Date.now() - loaded > 15e3 && main.contains(cards)) void load();
+    };
+  }
+  var cloudwatchBrowser = {
+    nav: [
+      { label: "Overview", path: "" },
+      { label: "Metrics", path: "metrics", listing: "Metrics" },
+      { label: "Alarms", path: "alarms", listing: "Alarms" },
+      { label: "Dashboards", path: "dashboards", listing: "Dashboards" }
+    ],
+    page: (main, path) => {
+      const [page, ...rest] = path.split("/");
+      const name = decodeURIComponent(rest.join("/"));
+      if (page === "metrics") return metricsPage(main, name);
+      if (page === "alarms") return alarmsPage(main, name);
+      if (page === "dashboards") return dashboardsPage(main, name);
+      return overview(main);
+    }
+  };
+
   // items.ts
   var PAGE = 50;
   var COLUMNS = 10;
@@ -795,7 +1766,7 @@
     if (info2.range) key[info2.range.name] = item[info2.range.name];
     return key;
   }
-  function select(options, chosen) {
+  function select2(options, chosen) {
     return h("select", { class: "input" }, options.map(([value, label]) => h("option", { value, selected: value === chosen }, label)));
   }
   function segmented(labels, chosen, onChange) {
@@ -839,13 +1810,13 @@
   ];
   function explore(info2) {
     const mode = segmented(["Scan", "Query"], 0, () => shape());
-    const source = select([["", `Table: ${info2.name}`], ...info2.indexes.map((i) => [i.name, `Index: ${i.name}`])]);
+    const source = select2([["", `Table: ${info2.name}`], ...info2.indexes.map((i) => [i.name, `Index: ${i.name}`])]);
     const keys = () => {
       const index = info2.indexes.find((i) => i.name === source.value);
       return index ? { hash: index.hash, range: index.range } : { hash: info2.hash, range: info2.range };
     };
     const hashValue = textInput({ mono: true });
-    const rangeOp = select(KEY_CONDITIONS);
+    const rangeOp = select2(KEY_CONDITIONS);
     const rangeValue = textInput({ mono: true });
     const rangeTo = textInput({ mono: true, placeholder: "and" });
     const hashLabel = h("label");
@@ -863,8 +1834,8 @@
       const f = {
         el: h("div", { class: "filter-row" }),
         name: textInput({ placeholder: "Attribute name", mono: true }),
-        op: select(FILTER_CONDITIONS),
-        type: select([["S", "String"], ["N", "Number"], ["BOOL", "Boolean"]]),
+        op: select2(FILTER_CONDITIONS),
+        type: select2([["S", "String"], ["N", "Number"], ["BOOL", "Boolean"]]),
         value: textInput({ placeholder: "Value", mono: true })
       };
       f.op.addEventListener("change", () => {
@@ -902,7 +1873,7 @@
     const byKey = () => new Map(found.map((item) => [keyText(info2, item), item]));
     const deleteButton = iconButton("trash", "Delete", () => removeChosen(), "danger");
     deleteButton.disabled = true;
-    const list = table(
+    const list2 = table(
       columns,
       () => {
         const names = columns();
@@ -946,13 +1917,13 @@
         if (mode.value() === 1) {
           const k = keys();
           if (!hashValue.value) throw new Error(`A query needs a value for ${k.hash.name}.`);
-          let condition = `${name(k.hash.name)} = ${value(k.hash.type, hashValue.value)}`;
+          let condition2 = `${name(k.hash.name)} = ${value(k.hash.type, hashValue.value)}`;
           if (k.range && rangeValue.value) {
             const r = name(k.range.name);
             const op = rangeOp.value;
-            condition += op === "between" ? ` AND ${r} BETWEEN ${value(k.range.type, rangeValue.value)} AND ${value(k.range.type, rangeTo.value)}` : op === "begins_with" ? ` AND begins_with(${r}, ${value(k.range.type, rangeValue.value)})` : ` AND ${r} ${op} ${value(k.range.type, rangeValue.value)}`;
+            condition2 += op === "between" ? ` AND ${r} BETWEEN ${value(k.range.type, rangeValue.value)} AND ${value(k.range.type, rangeTo.value)}` : op === "begins_with" ? ` AND begins_with(${r}, ${value(k.range.type, rangeValue.value)})` : ` AND ${r} ${op} ${value(k.range.type, rangeValue.value)}`;
           }
-          input.KeyConditionExpression = condition;
+          input.KeyConditionExpression = condition2;
         }
         const parts = filters.filter((f) => f.name.value.trim()).map((f) => {
           const n = name(f.name.value.trim());
@@ -984,7 +1955,7 @@
       more.hidden = !next;
       summary.hidden = false;
       summary.textContent = `Completed. Items returned: ${found.length} · Items read: ${read2}${next ? " · More to load" : ""}`;
-      list.update();
+      list2.update();
       const count = results.querySelector("h2 .count");
       if (count) count.textContent = ` (${found.length}${next ? "+" : ""})`;
     }
@@ -1023,7 +1994,7 @@
     }
     function removeChosen() {
       const all = byKey();
-      removeItems(list.selected().map((k) => all.get(String(k))).filter((x) => Boolean(x)));
+      removeItems(list2.selected().map((k) => all.get(String(k))).filter((x) => Boolean(x)));
     }
     const results = container(
       "Items returned",
@@ -1035,7 +2006,7 @@
           iconButton("plus", "Create item", () => location.hash = itemsPath(info2, "+item"), "primary")
         ]
       },
-      list.el,
+      list2.el,
       h("div", { class: "more" }, more)
     );
     addFilter();
@@ -1094,7 +2065,7 @@
         el: h("tr"),
         name: textInput({ value: name, mono: true, placeholder: "Attribute name" }),
         value: textInput({ value: text, mono: true }),
-        type: select(key ? TYPES.filter(([t]) => t === key.type) : TYPES, type),
+        type: select2(key ? TYPES.filter(([t]) => t === key.type) : TYPES, type),
         error: h("div", { class: "field-error", hidden: true }),
         key: Boolean(key)
       };
@@ -1207,177 +2178,18 @@
   }
 
   // monitoring.ts
-  var RANGES = [
-    ["1h", 3600, 60],
-    ["3h", 3 * 3600, 60],
-    ["12h", 12 * 3600, 300],
-    ["1d", 86400, 300],
-    ["1w", 7 * 86400, 3600]
-  ];
   var FRESH_MS = 15e3;
-  var COLORS = ["#688ae8", "#2ea597", "#c33d69", "#e07941", "#8456ce", "#3184c2"];
-  function dimensionList(d) {
-    return Object.entries(d).map(([Name, Value]) => ({ Name, Value }));
-  }
-  function clock(seconds, long) {
-    const at = new Date(seconds * 1e3);
-    const time2 = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    return long ? `${at.toLocaleDateString([], { month: "short", day: "numeric" })} ${time2}` : time2;
-  }
-  function top(max) {
-    if (max <= 0) return 3;
-    const step = 10 ** Math.floor(Math.log10(max / 3));
-    for (const m of [1, 2, 2.5, 5, 10]) if (step * m * 3 >= max) return step * m * 3;
-    return max;
-  }
-  function number(v) {
-    return Math.abs(v) >= 100 || Number.isInteger(v) ? Math.round(v).toLocaleString() : v.toFixed(2);
-  }
-  var SVG = "http://www.w3.org/2000/svg";
-  function s(tag, attributes) {
-    const el = document.createElementNS(SVG, tag);
-    for (const [k, v] of Object.entries(attributes)) el.setAttribute(k, String(v));
-    return el;
-  }
-  function chart(times, lines, long) {
-    const [w, ht, left, bottom, upper] = [360, 150, 34, 18, 8];
-    const max = top(Math.max(0, ...lines.flatMap((l) => l.values.filter((v) => v != null))));
-    const x = (i) => left + (times.length > 1 ? i * (w - left - 4) / (times.length - 1) : 0);
-    const y = (v) => upper + (1 - v / max) * (ht - bottom - upper);
-    const svg = s("svg", { viewBox: `0 0 ${w} ${ht}`, class: "graph-svg", role: "img" });
-    for (let i = 0; i < 4; i++) {
-      const v = max - i * max / 3;
-      svg.append(s("line", { x1: left, x2: w, y1: y(v), y2: y(v), class: "rule" }));
-      const label = s("text", { x: left - 6, y: y(v) + 3, "text-anchor": "end", class: "tick" });
-      label.textContent = number(v);
-      svg.append(label);
-    }
-    for (let i = 0; i < 5 && times.length > 1; i++) {
-      const at = Math.round(i * (times.length - 1) / 4);
-      const label = s("text", { x: x(at), y: ht - 4, "text-anchor": ["start", "middle", "middle", "middle", "end"][i], class: "tick" });
-      label.textContent = clock(times[at], long);
-      svg.append(label);
-    }
-    for (const line2 of lines) {
-      let d = "";
-      line2.values.forEach((v, i) => {
-        if (v == null) return;
-        d += `${d && line2.values[i - 1] != null ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
-      });
-      if (d) svg.append(s("path", { d, stroke: line2.color, class: "series" }));
-    }
-    const cursor = s("line", { y1: upper, y2: ht - bottom, class: "cursor", visibility: "hidden" });
-    svg.append(cursor);
-    const tip = h("div", { class: "graph-tip", hidden: true });
-    const holder = h("div", { class: "graph-plot" }, svg, tip);
-    svg.addEventListener("mousemove", (e) => {
-      if (!times.length) return;
-      const box = svg.getBoundingClientRect();
-      const at = (e.clientX - box.left) / box.width * w;
-      const i = Math.max(0, Math.min(times.length - 1, Math.round((at - left) / (w - left - 4) * (times.length - 1))));
-      cursor.setAttribute("x1", String(x(i)));
-      cursor.setAttribute("x2", String(x(i)));
-      cursor.setAttribute("visibility", "visible");
-      tip.hidden = false;
-      tip.replaceChildren(
-        h("b", null, clock(times[i], true)),
-        ...lines.map((l) => h("span", null, h("i", { style: `background:${l.color}` }), `${l.label}: `, l.values[i] == null ? "no data" : number(l.values[i])))
-      );
-      const right = x(i) / w * box.width > box.width / 2;
-      tip.style.left = right ? "" : `${x(i) / w * 100 + 2}%`;
-      tip.style.right = right ? `${100 - x(i) / w * 100 + 2}%` : "";
-    });
-    svg.addEventListener("mouseleave", () => {
-      cursor.setAttribute("visibility", "hidden");
-      tip.hidden = true;
-    });
-    return holder;
-  }
-  async function splitLines(graph) {
-    const split = graph.split;
-    if (!split) return graph.lines ?? [];
-    const found = await cloudwatch("ListMetrics", {
-      Namespace: split.namespace,
-      MetricName: split.metric,
-      Dimensions: dimensionList(split.dimensions)
-    });
-    const values = /* @__PURE__ */ new Set();
-    for (const m of found.Metrics ?? []) {
-      const dims = m.Dimensions ?? [];
-      if (dims.length !== Object.keys(split.dimensions).length + 1) continue;
-      const value = dims.find((d) => d.Name === split.by)?.Value;
-      if (value) values.add(value);
-    }
-    return [...values].sort().slice(0, COLORS.length).map((value) => ({
-      label: value,
-      namespace: split.namespace,
-      metric: split.metric,
-      dimensions: { ...split.dimensions, [split.by]: value },
-      stat: split.stat
-    }));
-  }
-  async function read(graphs, span, period) {
-    const end = Math.ceil(Date.now() / 1e3 / period) * period;
-    const start3 = end - span;
-    const times = [];
-    for (let t = start3; t < end; t += period) times.push(t);
-    const all = await Promise.all(graphs.map(splitLines));
-    const queries = all.flatMap(
-      (lines, g) => lines.map((line2, l) => ({
-        Id: `g${g}l${l}`,
-        MetricStat: {
-          Metric: { Namespace: line2.namespace, MetricName: line2.metric, Dimensions: dimensionList(line2.dimensions) },
-          Period: period,
-          Stat: line2.stat
-        }
-      }))
-    );
-    const results = {};
-    if (queries.length) {
-      const answer = await cloudwatch("GetMetricData", { MetricDataQueries: queries, StartTime: start3, EndTime: end, ScanBy: "TimestampAscending" });
-      for (const r of answer.MetricDataResults ?? []) {
-        const points = /* @__PURE__ */ new Map();
-        (r.Timestamps ?? []).forEach((t, i) => points.set(Math.round(t), r.Values[i]));
-        results[r.Id] = points;
-      }
-    }
-    const drawn = all.map(
-      (lines, g) => lines.map((line2, l) => {
-        const points = results[`g${g}l${l}`] ?? /* @__PURE__ */ new Map();
-        const none = line2.stat === "Sum" || line2.stat === "SampleCount" ? 0 : null;
-        return { label: line2.label, color: COLORS[l % COLORS.length], values: times.map((t) => points.get(t) ?? none) };
-      })
-    );
-    return { times, drawn };
-  }
   function monitoring(graphs, alarms) {
-    let range = 1;
     let loaded = 0;
     const grid = h("div", { class: "graphs" });
-    const choices = RANGES.map(
-      ([label], i) => h("button", { class: i === range ? "on" : null, type: "button", onclick: () => choose(i) }, label)
-    );
-    const choose = (i) => {
-      range = i;
-      choices.forEach((c, j) => c.classList.toggle("on", j === i));
-      void load();
-    };
+    const picker = rangePicker(() => void load());
     async function load() {
       loaded = Date.now();
-      const [, span, period] = RANGES[range];
+      const [, span, period] = picker.chosen();
       try {
         const { times, drawn } = await read(graphs, span, period);
         grid.replaceChildren(
-          ...graphs.map(
-            (graph, g) => h(
-              "div",
-              { class: "graph" },
-              h("h3", null, graph.title),
-              h("div", { class: "graph-about" }, graph.about, period >= 300 ? `, per ${period / 60} minutes` : ""),
-              drawn[g].length ? chart(times, drawn[g], span > 86400) : h("div", { class: "graph-empty" }, "No data yet"),
-              h("div", { class: "graph-legend" }, drawn[g].map((l) => h("span", null, h("i", { style: `background:${l.color}` }), l.label)))
-            )
-          )
+          ...graphs.map((graph, g) => graphCard(graph.title, `${graph.about}${period >= 300 ? `, per ${period / 60} minutes` : ""}`, times, drawn[g], span > 86400))
         );
       } catch (e) {
         grid.replaceChildren(empty("Couldn't read the metrics", e.message));
@@ -1393,7 +2205,7 @@
           String(a.AlarmName),
           stateLabel(String(a.StateValue)),
           String(a.MetricName ?? "metric math"),
-          `${a.Statistic ?? ""} ${OPERATORS[String(a.ComparisonOperator)] ?? a.ComparisonOperator} ${a.Threshold} for ${a.EvaluationPeriods} × ${Number(a.Period) / 60} min`,
+          condition(a),
           new Date(Number(a.StateUpdatedTimestamp) * 1e3).toLocaleString()
         ],
         open: () => openAlarm(a)
@@ -1420,10 +2232,11 @@
         stateLabel(String(a.StateValue)),
         h("h3", null, "Why"),
         h("p", null, String(a.StateReason ?? "")),
-        h("dl", null, h("dt", null, "Metric"), h("dd", null, `${a.Namespace} ${a.MetricName}`), h("dt", null, "Updated"), h("dd", null, new Date(Number(a.StateUpdatedTimestamp) * 1e3).toLocaleString())),
+        h("dl", null, h("dt", null, "Metric"), h("dd", null, `${a.Namespace} ${a.MetricName}`), h("dt", null, "Condition"), h("dd", null, condition(a)), h("dt", null, "Updated"), h("dd", null, new Date(Number(a.StateUpdatedTimestamp) * 1e3).toLocaleString())),
         h(
           "div",
           { class: "actions" },
+          iconButton("chart", "Open in CloudWatch", () => location.hash = `#/s/cloudwatch/alarms/${encodeURIComponent(name)}`),
           iconButton("trash", "Delete alarm", () => confirmDanger({
             title: `Delete alarm ${name}?`,
             warning: "The alarm and its history are deleted.",
@@ -1444,7 +2257,7 @@
         "Monitoring",
         {
           info: "From CloudWatch",
-          actions: [h("div", { class: "segmented", role: "group", "aria-label": "Time range" }, choices), iconButton("refresh", "Refresh", () => void load())]
+          actions: [picker.el, iconButton("refresh", "Refresh", () => void load())]
         },
         h("div", { class: "body" }, h("p", { class: "muted graph-note" }, "Every request is counted as it happens. Point at a graph to read its values."), grid)
       ),
@@ -1461,66 +2274,6 @@
         if (Date.now() - loaded > FRESH_MS && el.isConnected) void load();
       }
     };
-  }
-  var OPERATORS = {
-    GreaterThanThreshold: ">",
-    GreaterThanOrEqualToThreshold: "≥",
-    LessThanThreshold: "<",
-    LessThanOrEqualToThreshold: "≤"
-  };
-  function stateLabel(state2) {
-    const [kind, text] = state2 === "ALARM" ? ["bad", "In alarm"] : state2 === "OK" ? ["ok", "OK"] : ["info", "Insufficient data"];
-    return h("span", { class: `status ${kind}` }, text);
-  }
-  function select2(options, chosen = options[0][0]) {
-    return h("select", { class: "input" }, options.map(([value, label]) => h("option", { value, selected: value === chosen }, label)));
-  }
-  function createAlarm(target, done) {
-    const metric = select2(target.metrics.map((m, i) => [String(i), `${m.label} (${m.stat === "Average" ? "average" : "sum"} per minute)`]));
-    const operator = select2(Object.entries(OPERATORS).map(([k, v]) => [k, v]));
-    const threshold = textInput({ value: "1" });
-    const minutes = textInput({ value: "1" });
-    const name = textInput({ value: `${target.prefix}-${target.metrics[0]?.label.toLowerCase() ?? "alarm"}`, mono: true });
-    metric.addEventListener("change", () => {
-      name.value = `${target.prefix}-${target.metrics[Number(metric.value)].label.toLowerCase().replace(/\s+/g, "-")}`;
-    });
-    const thresholdField = field("Threshold", h("div", { class: "inline" }, operator, threshold));
-    const minutesField = field("For", h("div", { class: "inline" }, minutes, h("span", { class: "muted" }, "minutes in a row")));
-    const open = dialog({
-      title: "Create alarm",
-      body: [
-        field("Metric", metric).el,
-        thresholdField.el,
-        minutesField.el,
-        field("Alarm name", name, { constraint: "Unique in the account. Its actions are kept; with no SNS here yet, nothing is sent." }).el
-      ],
-      action: "Create alarm",
-      confirm: async () => {
-        const line2 = target.metrics[Number(metric.value)];
-        await cloudwatch("PutMetricAlarm", {
-          AlarmName: name.value.trim(),
-          Namespace: line2.namespace,
-          MetricName: line2.metric,
-          Dimensions: dimensionList(line2.dimensions),
-          Statistic: line2.stat,
-          Period: 60,
-          EvaluationPeriods: Number(minutes.value),
-          Threshold: Number(threshold.value),
-          ComparisonOperator: operator.value,
-          TreatMissingData: "notBreaching"
-        });
-        notice(`Created alarm ${name.value.trim()}`);
-        done();
-      }
-    });
-    const check = () => {
-      const t = threshold.value.trim() !== "" && Number.isFinite(Number(threshold.value));
-      const m = /^\d+$/.test(minutes.value.trim()) && Number(minutes.value) >= 1;
-      thresholdField.error(t ? null : "A number.");
-      minutesField.error(m ? null : "A whole number of minutes, 1 or more.");
-      open.enable(t && m && name.value.trim() !== "");
-    };
-    [threshold, minutes, name].forEach((input) => input.addEventListener("input", check));
   }
 
   // dynamodb.ts
@@ -1615,7 +2368,7 @@
         content = view.el;
       } else if (tab === "items") content = explore(table_);
       else if (tab === "settings") content = settingsTab(described);
-      else content = overview(described, table_);
+      else content = overview2(described, table_);
       main.replaceChildren(
         crumbs(["DynamoDB", "#/s/dynamodb"], ["Tables", "#/s/dynamodb"], [name, null]),
         heading(
@@ -1633,7 +2386,7 @@
   function figure(label, value) {
     return h("div", { class: "figure" }, h("span", null, label), h("strong", null, value));
   }
-  function overview(t, i) {
+  function overview2(t, i) {
     const onDemand = t.BillingModeSummary?.BillingMode === "PAY_PER_REQUEST";
     const arn = String(t.TableArn);
     return container(
@@ -1672,7 +2425,7 @@
   }
   function indexesTab(t, i) {
     const all = [...(t.GlobalSecondaryIndexes ?? []).map((x) => ({ ...x, global: true })), ...(t.LocalSecondaryIndexes ?? []).map((x) => ({ ...x, global: false }))];
-    const list = table(
+    const list2 = table(
       ["Name", "Type", "Partition key", "Sort key", "Projected attributes", "Items", "Size"],
       () => all.map((x) => {
         const found = i.indexes.find((y) => y.name === x.IndexName);
@@ -1700,7 +2453,7 @@
       }),
       () => empty("No secondary indexes", "An index lets you query the table by other attributes.")
     );
-    return container("Indexes", { count: all.length, actions: [iconButton("plus", "Create index", () => newIndex(t))] }, list.el);
+    return container("Indexes", { count: all.length, actions: [iconButton("plus", "Create index", () => newIndex(t))] }, list2.el);
   }
   function indexForm() {
     const name = textInput({ mono: true, placeholder: "by-status" });
@@ -1802,11 +2555,11 @@
       await loadTtl();
     };
     const loadTags = async () => {
-      const list = (await dynamodb("ListTagsOfResource", { ResourceArn: t.TableArn })).Tags ?? [];
+      const list2 = (await dynamodb("ListTagsOfResource", { ResourceArn: t.TableArn })).Tags ?? [];
       const key = textInput({ mono: true, placeholder: "Key" });
       const value = textInput({ mono: true, placeholder: "Value" });
       tags.replaceChildren(
-        list.length ? h("table", { class: "attributes" }, h("thead", null, h("tr", null, h("th", null, "Key"), h("th", null, "Value"), h("th"))), h("tbody", null, list.map((tag) => h("tr", null, h("td", { class: "mono" }, tag.Key), h("td", { class: "mono" }, tag.Value), h("td", null, button("Remove", () => void (async () => {
+        list2.length ? h("table", { class: "attributes" }, h("thead", null, h("tr", null, h("th", null, "Key"), h("th", null, "Value"), h("th"))), h("tbody", null, list2.map((tag) => h("tr", null, h("td", { class: "mono" }, tag.Key), h("td", { class: "mono" }, tag.Value), h("td", null, button("Remove", () => void (async () => {
           await dynamodb("UntagResource", { ResourceArn: t.TableArn, TagKeys: [tag.Key] });
           await loadTags();
         })(), "link")))))) : h("p", { class: "muted" }, "No tags."),
@@ -2037,7 +2790,7 @@
       openDrawer(title, h("p", { class: "muted" }, "That request is no longer remembered."));
       return;
     }
-    const pairs = (list) => h("dl", null, list.map(([k, v]) => [h("dt", null, k), h("dd", { class: "mono" }, v)]));
+    const pairs = (list2) => h("dl", null, list2.map(([k, v]) => [h("dt", null, k), h("dd", { class: "mono" }, v)]));
     const facts = [
       ["Message", r.message],
       ["Service", r.service],
@@ -2165,14 +2918,14 @@
     return `${value.toFixed(value < 10 ? 1 : 0)} ${units[unit]}`;
   }
   function resources(all) {
-    const list = figures(all);
+    const list2 = figures(all);
     return container(
       "Your resources",
       { info: "Everything the emulator holds" },
-      list.length ? h(
+      list2.length ? h(
         "div",
         { class: "figures" },
-        list.map(
+        list2.map(
           (f) => h(
             "a",
             { href: f.href },
@@ -2305,11 +3058,11 @@
         "div",
         { class: "catalogue" },
         catalogue(all).map(
-          ({ category: category2, services: list }) => h(
+          ({ category: category2, services: list2 }) => h(
             "section",
             null,
             h("h3", null, category2),
-            list.map((s2) => {
+            list2.map((s2) => {
               const held = s2.service?.listings.reduce((n, l) => n + l.items.length, 0) ?? 0;
               return h(
                 "a",
@@ -2784,7 +3537,7 @@
         )
       );
     };
-    const list = table(
+    const list2 = table(
       ["Sent", "Body", "Group", "Received", "State"],
       () => messages.map((m) => ({
         key: m.id,
@@ -2803,7 +3556,7 @@
         problem = e.message;
       }
       drawDetails();
-      list.update();
+      list2.update();
     }
     const fifo = name.endsWith(".fifo");
     const body = h("textarea", { class: "input", rows: 4, placeholder: '{"order": 7}' });
@@ -2879,7 +3632,7 @@
           container(
             "Messages",
             { info: "Looked at, not received", actions: [iconButton("refresh", "Refresh", () => void load())] },
-            list.el
+            list2.el
           )
         )
       )
@@ -2955,6 +3708,7 @@
   BROWSERS.s3 = s3Browser;
   BROWSERS.sqs = sqsBrowser;
   BROWSERS.dynamodb = dynamodbBrowser;
+  BROWSERS.cloudwatch = cloudwatchBrowser;
   var PAGES = {
     home,
     service: servicePage,
@@ -2974,7 +3728,8 @@
     closeDrawer();
     main.ondragenter = main.ondragleave = main.ondragover = main.ondrop = null;
     renderSide(where);
-    const browser = where.page === "service" && where.path ? BROWSERS[where.name] : void 0;
+    const own2 = where.page === "service" ? BROWSERS[where.name] : void 0;
+    const browser = own2 && (where.path || own2.nav) ? own2 : void 0;
     update = browser?.page ? browser.page(main, where.path) : PAGES[where.page](main, where.name);
     main.scrollTop = 0;
   }

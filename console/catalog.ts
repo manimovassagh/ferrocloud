@@ -41,7 +41,7 @@ const CATALOG: Record<string, Entry> = {
 };
 
 // Services shown in the bar under the top one, in order.
-export const PINNED = ["s3", "sqs", "iam"];
+export const PINNED = ["s3", "sqs", "dynamodb", "cloudwatch", "iam"];
 
 // How a service looks, with defaults for one the catalog doesn't know.
 export function look(name: string): Entry {
