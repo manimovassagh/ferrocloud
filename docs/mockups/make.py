@@ -416,8 +416,8 @@ def create_item():
     return frame("Create item: a form with types, or DynamoDB JSON", DDB_SIDE, content, narrow=True)
 
 
-def line(series, colors, top, unit=""):
-    w, h, left, bottom = 360, 150, 30, 18
+def line(series, colors, top, unit="", threshold=None, height=150, width=360):
+    w, h, left, bottom = width, height, 30, 18
     n = len(series[0])
     grid = "".join(f'<line x1="{left}" x2="{w}" y1="{8 + i * (h - bottom - 8) / 3:.1f}" y2="{8 + i * (h - bottom - 8) / 3:.1f}"/>' for i in range(4))
     ys = "".join(f'<text x="{left - 6}" y="{12 + i * (h - bottom - 8) / 3:.1f}" text-anchor="end">{round(top - i * top / 3):g}{unit}</text>' for i in range(4))
@@ -426,6 +426,9 @@ def line(series, colors, top, unit=""):
     for s, c in zip(series, colors):
         pts = " ".join(f"{left + i * (w - left) / (n - 1):.1f},{8 + (1 - v / top) * (h - bottom - 8):.1f}" for i, v in enumerate(s))
         paths += f'<polyline points="{pts}" fill="none" stroke="{c}" stroke-width="2" stroke-linejoin="round"/>'
+    if threshold is not None:
+        y = 8 + (1 - threshold / top) * (h - bottom - 8)
+        paths += f'<line x1="{left}" x2="{w}" y1="{y:.1f}" y2="{y:.1f}" stroke="#d91515" stroke-width="1.5" stroke-dasharray="5 4"/>'
     return f'<svg viewBox="0 0 {w} {h}" preserveAspectRatio="none"><g class="grid">{grid}</g><g class="axis">{ys}{xs}</g>{paths}</svg>'
 
 
@@ -462,6 +465,160 @@ def monitoring(dark=False):
     return frame("A table's Monitoring tab: requests, errors, latency, capacity, alarms", DDB_SIDE, content, dark=dark)
 
 
+TEAL = "linear-gradient(135deg,#067f68,#3fb9a0)"
+
+CW_SIDE = f"""<h3>{tile('chart', TEAL, 24)} CloudWatch</h3>
+<a class="{{overview}}">Overview</a><a class="{{metrics}}">Metrics</a><a class="{{alarms}}">Alarms <span class="muted" style="float:right">3</span></a><a class="{{dashboards}}">Dashboards</a>
+<hr><div class="group">Emulator</div><a>Requests to CloudWatch</a>"""
+
+
+def cw_side(on):
+    return CW_SIDE.replace("{" + on + "}", "on").replace("{overview}", "").replace("{metrics}", "").replace("{alarms}", "").replace("{dashboards}", "")
+
+
+def cw_wave(base, amp, phase=0, n=31):
+    import math
+    return [max(0, base + amp * math.sin(i / 3 + phase) + amp * 0.4 * math.sin(i * 1.7)) for i in range(n)]
+
+
+def spark(values, color, top):
+    w, h = 120, 28
+    n = len(values)
+    pts = " ".join(f"{i * w / (n - 1):.1f},{h - 2 - v / top * (h - 4):.1f}" for i, v in enumerate(values))
+    return f'<svg viewBox="0 0 {w} {h}" style="width:120px;height:28px;vertical-align:middle"><polyline points="{pts}" fill="none" stroke="{color}" stroke-width="1.5"/></svg>'
+
+
+def range_bar():
+    return f"""<div class="segmented"><span>1h</span><span class="on">3h</span><span>12h</span><span>1d</span><span>1w</span></div><span class="icon-btn">{icon('refresh')}</span>"""
+
+
+def cw_overview(dark=False):
+    B, P, G = "#688ae8", "#c33d69", "#2ea597"
+    services = [
+        ("S3", "1,204", "0.0%", "2.1 ms", cw_wave(14, 6), cw_wave(0, 0)),
+        ("SQS", "3,880", "0.2%", "0.8 ms", cw_wave(40, 15, 1), cw_wave(0.3, 0.3)),
+        ("DynamoDB", "9,312", "1.4%", "1.2 ms", cw_wave(90, 30, 2), cw_wave(2, 2)),
+        ("Secrets Manager", "86", "0.0%", "0.6 ms", cw_wave(1, 1), cw_wave(0, 0)),
+        ("IAM", "41", "4.9%", "0.4 ms", cw_wave(0.5, 0.5), cw_wave(0.1, 0.1)),
+    ]
+    rows = "".join(f"""<tr><td><a>{n}</a></td><td>{r}</td><td>{spark(rs, B, max(rs) or 1)}</td><td style="color:{'var(--bad)' if float(e[:-1]) > 1 else 'inherit'}">{e}</td><td>{spark(es, P, max(max(es), 1))}</td><td>{l}</td></tr>""" for n, r, e, l, rs, es in services)
+    top = [("DynamoDB", "orders", "6,410", "2.0%"), ("SQS", "jobs", "2,950", "0.0%"), ("DynamoDB", "users", "2,102", "0.1%"), ("S3", "photos", "1,010", "0.0%"), ("SQS", "jobs-dlq", "930", "0.9%")]
+    top_rows = "".join(f'<tr><td>{s}</td><td><a>{r}</a></td><td>{n}</td><td>{e}</td></tr>' for s, r, n, e in top)
+    graphs = "".join([
+        graph("Requests", "Per minute, all services", [cw_wave(140, 40)], [B], ["Requests"], 240),
+        graph("Errors", "Per minute: 4xx and 5xx", [[max(0, v - 2) for v in cw_wave(2, 3, 1)]], [P], ["Errors"], 9),
+        graph("Latency", "Average, milliseconds", [cw_wave(1.4, 0.6, 2)], [G], ["Latency"], 3),
+    ])
+    content = f"""
+{ddb_crumbs('CloudWatch', 'Overview')}
+<div class="page-head"><div><h1>Overview</h1><p>How much each service worked, and how well: every request to ferrocloud is counted as it happens.</p></div>
+  <div class="actions">{range_bar()}</div></div>
+<div class="graphs" style="margin-bottom:20px">
+  <div class="graph"><h3>Alarms</h3><div class="sub">Right now</div><div style="display:flex;gap:28px;margin-top:10px">
+    <div><div class="muted">In alarm</div><div style="font-size:32px;font-weight:700;color:var(--bad)">1</div></div>
+    <div><div class="muted">OK</div><div style="font-size:32px;font-weight:700;color:var(--ok)">2</div></div>
+    <div><div class="muted">Insufficient data</div><div style="font-size:32px;font-weight:700">0</div></div></div>
+    <div style="margin-top:18px;display:flex;gap:8px;align-items:center"><span class="status bad">{icon('warn',14)} orders-errors</span><span class="muted">in alarm since 15:37</span></div></div>
+  {graph("Requests", "Per minute, all services", [cw_wave(140, 40)], [B], ["Requests"], 240)}
+  {graph("Errors", "Per minute: 4xx and 5xx", [[max(0, v - 2) for v in cw_wave(2, 3, 1)]], [P], ["Errors"], 9)}
+</div>
+<section class="container">
+  <header><div><h2>Services</h2><p>Requests, errors and latency over the last 3 hours. Open one for its own graphs.</p></div></header>
+  <table><thead><tr><th>Service</th><th>Requests</th><th></th><th>Error rate</th><th></th><th>Latency (avg)</th></tr></thead><tbody>{rows}</tbody></table>
+</section>
+<section class="container">
+  <header><div><h2>Busiest resources</h2><p>Buckets, queues and tables by requests. Open one for its Monitoring tab.</p></div></header>
+  <table><thead><tr><th>Service</th><th>Resource</th><th>Requests</th><th>Error rate</th></tr></thead><tbody>{top_rows}</tbody></table>
+</section>"""
+    return frame("CloudWatch overview: every service's requests, errors and latency, alarms, busiest resources", cw_side("overview"), content, dark=dark)
+
+
+def cw_metrics(dark=False):
+    B, G, P = "#688ae8", "#2ea597", "#c33d69"
+    big = line([cw_wave(60, 20), cw_wave(30, 12, 1.5)], [B, G], 100, height=240, width=1060)
+    ns = [("ferrocloud", "58", True), ("AWS/DynamoDB", "12", False), ("AWS/SQS", "9", False), ("AWS/S3", "4", False), ("MyApp", "3", False)]
+    ns_html = "".join(f'<div class="tile-choice {"on" if on else ""}" style="padding:10px 14px"><div><b>{n}</b><small>{c} metrics</small></div></div>' for n, c, on in ns)
+    metrics = [
+        (True, B, "Requests", "Service=dynamodb, Resource=orders", "Sum"),
+        (True, G, "Requests", "Service=sqs, Resource=jobs", "Sum"),
+        (False, "", "Errors", "Service=dynamodb, Resource=orders", "Sum"),
+        (False, "", "Latency", "Service=dynamodb, Resource=orders", "Average"),
+        (False, "", "Requests", "Service=s3, Resource=photos", "Sum"),
+    ]
+    rows = "".join(f'<tr class="{"sel" if on else ""}"><td><span class="check {"on" if on else ""}"></span></td><td>{"<i style=\'display:inline-block;width:14px;height:3px;border-radius:2px;background:" + c + ";vertical-align:3px;margin-right:6px\'></i>" if on else ""}{m}</td><td class="mono">{d}</td><td>{st}</td></tr>' for on, c, m, d, st in metrics)
+    content = f"""
+{ddb_crumbs('CloudWatch', 'Metrics')}
+<div class="page-head"><div><h1>Metrics</h1><p>Every metric ferrocloud keeps: its own, the services', and what your code puts with <span class="mono">put-metric-data</span>.</p></div>
+  <div class="actions">{range_bar()}<span class="btn normal">Add to dashboard</span><span class="btn normal">{icon('bell',14)} Create alarm</span></div></div>
+<section class="container">
+  <header><div><h2>Requests, per minute</h2><p>2 metrics chosen. Point at the graph to read it.</p></div>
+    <div class="actions"><div class="input select" style="width:130px">Sum <span class="muted">▾</span></div><div class="input select" style="width:130px">1 minute <span class="muted">▾</span></div></div></header>
+  <div class="body"><div class="graph" style="border:0;padding:0"><div style="height:auto">{big.replace('preserveAspectRatio="none"', 'style="height:auto"')}</div>
+    <div class="legend"><span><i style="background:{B}"></i>orders · Requests</span><span><i style="background:{G}"></i>jobs · Requests</span></div></div></div>
+</section>
+<div style="display:grid;grid-template-columns:240px 1fr;gap:20px">
+  <section class="container"><header><div><h2>Namespaces</h2></div></header><div class="body" style="display:grid;gap:8px">{ns_html}</div></section>
+  <section class="container">
+    <header><div><h2>ferrocloud <span class="count">(58)</span></h2><p>Requests, errors and latency for every service, operation and resource.</p></div></header>
+    <div class="toolbar"><span class="filter">{icon('search')} Find by name or dimension: orders</span><span class="pager">‹ <span class="cur">1</span> 2 3 ›</span></div>
+    <table><thead><tr><th style="width:40px"></th><th>Metric</th><th>Dimensions</th><th>Statistic</th></tr></thead><tbody>{rows}</tbody></table>
+  </section>
+</div>"""
+    return frame("CloudWatch metrics: pick metrics by namespace and dimension, and graph them together", cw_side("metrics"), content, dark=dark)
+
+
+def cw_alarms(dark=False):
+    P = "#c33d69"
+    alarms = [
+        ("orders-errors", "bad", "In alarm", "ferrocloud · Errors · orders", "Sum &gt; 5 for 1 of 1 minutes", "15:37", True),
+        ("jobs-backlog", "ok", "OK", "AWS/SQS · ApproximateNumberOfMessagesVisible · jobs", "Maximum &gt;= 1000 for 3 of 3 minutes", "14:02", False),
+        ("signups-low", "ok", "OK", "MyApp · Signups", "Sum &lt; 1 for 10 of 10 minutes", "09:15", False),
+    ]
+    def st(kind, text):
+        return f'<span class="status {kind}">{icon("warn" if kind == "bad" else "check", 14)} {text}</span>'
+    rows = "".join(f'<tr class="{"sel" if sel else ""}"><td><span class="radio {"on" if sel else ""}"></span></td><td><a>{n}</a></td><td>{st(k, s)}</td><td class="mono" style="font-size:12px">{m}</td><td>{c}</td><td>{t}</td></tr>' for n, k, s, m, c, t, sel in alarms)
+    errs = [0] * 31; errs[11] = 4; errs[12] = 7; errs[13] = 2; errs[24] = 1; errs[28] = 9; errs[29] = 8; errs[30] = 7
+    history = [("15:37:00", "State", "OK → In alarm: 1 datapoint [9.0 (15:36)] was greater than the threshold (5.0)"),
+               ("15:20:00", "State", "In alarm → OK: 1 datapoint [1.0 (15:19)] was not greater than the threshold (5.0)"),
+               ("15:13:00", "State", "OK → In alarm: 1 datapoint [7.0 (15:12)] was greater than the threshold (5.0)"),
+               ("13:02:11", "Configuration", "Alarm created")]
+    hist = "".join(f'<tr><td class="mono">{t}</td><td>{k}</td><td>{m}</td></tr>' for t, k, m in history)
+    content = f"""
+{ddb_crumbs('CloudWatch', 'Alarms')}
+<section class="container">
+  <header><div><h2>Alarms <span class="count">(3)</span></h2><p>Worked out every 10 seconds against the data, the way CloudWatch does.</p></div>
+    <div class="actions"><div class="segmented"><span class="on">All</span><span>In alarm</span><span>OK</span><span>Insufficient data</span></div><span class="btn normal">Delete</span><span class="btn primary">Create alarm</span></div></header>
+  <table><thead><tr><th style="width:40px"></th><th>Name</th><th>State</th><th>Metric</th><th>Condition</th><th>Last change</th></tr></thead><tbody>{rows}</tbody></table>
+</section>
+<section class="container">
+  <header><div><h2>orders-errors</h2><p>The data the alarm looks at, and its threshold (red).</p></div>
+    <div class="actions"><span class="btn normal">Set state…</span><span class="btn normal">Edit</span></div></header>
+  <div class="body" style="display:grid;grid-template-columns:1.3fr 1fr;gap:24px">
+    <div class="graph"><h3>Errors · orders</h3><div class="sub">Sum per minute, last 30 minutes</div>{line([errs], [P], 10, threshold=5)}<div class="legend"><span><i style="background:{P}"></i>Errors</span><span><i style="background:#d91515"></i>Threshold 5</span></div></div>
+    <div><h3 style="margin:0 0 8px;font-size:14px">History</h3><table><tbody>{hist}</tbody></table></div>
+  </div>
+</section>"""
+    return frame("CloudWatch alarms: their states, and one alarm's graph with its threshold and history", cw_side("alarms"), content, dark=dark)
+
+
+def cw_dashboard(dark=False):
+    B, G, P, O = "#688ae8", "#2ea597", "#c33d69", "#e07941"
+    graphs = "".join([
+        graph("Orders placed", "MyApp · Orders · Sum per minute", [cw_wave(12, 5)], [B], ["Orders"], 24),
+        graph("Checkout latency", "MyApp · CheckoutTime · p50 and p99", [cw_wave(80, 20, 1), cw_wave(240, 60, 1)], [G, O], ["p50", "p99"], 360, ""),
+        graph("Queue backlog", "AWS/SQS · jobs · visible messages", [cw_wave(30, 25, 2)], [P], ["Visible"], 75),
+        graph("orders table", "ferrocloud · Requests by operation", [cw_wave(40, 12), cw_wave(20, 8, 1)], [B, G], ["Query", "PutItem"], 75),
+        graph("Errors", "ferrocloud · all services", [[max(0, v - 2) for v in cw_wave(2, 3, 1)]], [P], ["Errors"], 9),
+        graph("Signups", "MyApp · Signups · Sum per 5 minutes", [cw_wave(5, 3, 2)], [O], ["Signups"], 12),
+    ])
+    content = f"""
+{ddb_crumbs('CloudWatch', 'Dashboards', 'shop')}
+<div class="page-head"><div><h1>shop</h1><p>A dashboard put with <span class="mono">put-dashboard</span>: its metric widgets drawn as graphs.</p></div>
+  <div class="actions">{range_bar()}<span class="btn normal">View source</span><span class="btn normal">Delete</span></div></div>
+<div class="graphs">{graphs}</div>"""
+    return frame("A CloudWatch dashboard: its widgets drawn as graphs", cw_side("dashboards"), content, dark=dark)
+
+
 PAGES = {
     "1-buckets": buckets(menu=True),
     "2-create-bucket": create_bucket(),
@@ -475,6 +632,11 @@ PAGES = {
     "10-create-item": create_item(),
     "11-table-monitoring": monitoring(),
     "12-table-monitoring-dark": monitoring(dark=True),
+    "19-cloudwatch-overview": cw_overview(),
+    "20-cloudwatch-metrics": cw_metrics(),
+    "21-cloudwatch-alarms": cw_alarms(),
+    "22-cloudwatch-dashboard": cw_dashboard(),
+    "23-cloudwatch-overview-dark": cw_overview(dark=True),
 }
 for name, html in PAGES.items():
     (HERE / f"{name}.html").write_text(html)

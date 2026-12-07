@@ -43,14 +43,17 @@ TypeScript in `console/`, one file per job, listed in `main.ts`'s note:
 | `dom.ts` | `h()` to build elements, `fill()`, `$()` |
 | `state.ts` | What's known, and fetching |
 | `catalog.ts` | How services look: tiles, icons (our own), categories |
-| `frame.ts` | The frame: top bar, navigation, breadcrumbs, `container()` panels, notices, drawer, `table()` (with checkbox selection) |
+| `frame.ts` | The frame: top bar, navigation (a service's own with `Browser.nav`), breadcrumbs, `container()` panels, notices, drawer, `table()` (with checkbox selection; `keep` keeps choices that are only filtered out) |
 | `dialog.ts`, `form.ts` | Dialogs in the page, `confirmDanger` (type a word to confirm); form fields |
 | `table.ts`, `menu.ts` | On the `console-step2` branch only: sortable tables with chosen columns; drop-down menus |
 | `home.ts`, `service.ts`, `requests.ts` | Console Home, a service's page, the request log |
 | `s3.ts`, `sqs.ts` | Those services' own pages |
 | `dynamodb.ts` | DynamoDB's pages: tables, Create table, a table's tabs |
 | `items.ts` | A table's items: scan and query, the item editor (form and JSON) |
-| `monitoring.ts` | The Monitoring tab: CloudWatch graphs in SVG, the resource's alarms |
+| `monitoring.ts` | The Monitoring tab: CloudWatch graphs, the resource's alarms |
+| `graphs.ts` | Graphs in SVG, sparklines, time ranges, reading `GetMetricData` and `ListMetrics` |
+| `alarms.ts` | Create or edit an alarm, set its state, CloudWatch's Alarms page |
+| `cloudwatch.ts`, `metrics.ts`, `dashboards.ts` | CloudWatch's pages: Overview, Metrics, Dashboards |
 | `aws.ts` | Calls to a service's JSON API (`x-amz-target`), for pages that change things |
 
 Rules:
