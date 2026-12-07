@@ -97,7 +97,7 @@ why.
 
 ## Where it stands
 
-Version 0.10.0: eight services. The console's tables (step 2) are to be
+Version 0.11.0: eight services, and DynamoDB's own pages in the console. The console's tables (step 2) are to be
 built in React (see the roadmap).
 
 | Service | What works |
@@ -310,6 +310,20 @@ Where the line is (agreed, and kept in `console/NOTICE`):
   objects (download, copy URL, delete many with `DeleteObjects` in
   batches of 1,000), a queue (open, copy URL, purge, delete); the
   Create button on Console Home as a drop-down.
+- **DynamoDB's pages** (0.11.0, built in TypeScript): the tables list
+  with Create table (Default/Customize, capacity, global indexes, TTL, a
+  tag, and the CLI command for the same table); a table's tabs:
+  Overview, Indexes, Monitoring, Explore items, Additional settings;
+  Explore items (scan or query, key conditions, filters, Load more,
+  choosing items to delete, an item's drawer); creating and editing an
+  item as a form or JSON. Every action calls DynamoDB's own API.
+- **The Monitoring tab** (0.11.0): graphs drawn in SVG from CloudWatch's
+  `GetMetricData` (1 hour to 1 week; point at a graph to read it), and
+  the resource's alarms with Create alarm (`PutMetricAlarm`) and delete.
+  ferrocloud's own metrics carry a `Resource` dimension (the bucket,
+  queue or table a request was for), so each resource has its own
+  requests, errors and latency. DynamoDB's tab is the first; the other
+  services get theirs the same way (`monitoring.ts`).
 
 Mockups of the agreed design are in `docs/mockups/`; screenshots of the
 console as built are in `docs/`.
@@ -421,8 +435,8 @@ DynamoDB and CloudWatch (0.10.0).
   from the other services (S3, the scheduler).
 - **CloudWatch**: done in 0.10.0, on the metrics core. Still to come:
   alarm actions through SNS once it's here, composite alarms, anomaly
-  detection, and the console's Monitoring view (a mockup comes first).
-  Lambda comes later, after the console's Monitoring view.
+  detection, and Monitoring tabs for the other services like DynamoDB's
+  (0.11.0). Lambda comes after.
 - **CloudWatch Logs**: groups, streams, events, filters, Insights-style
   queries kept simple; where Lambda and ECS write.
 - **CloudTrail**: every request kept as an event, `LookupEvents` with its

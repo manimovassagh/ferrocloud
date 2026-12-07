@@ -164,3 +164,23 @@ tr.sel td:first-child { box-shadow: inset 2px 0 0 var(--link); }
 .modal .body { padding: 8px 20px 16px; }
 .modal footer { border-top: 1px solid var(--divider); padding: 14px 20px; display: flex; justify-content: flex-end; gap: 8px; }
 .label { position: fixed; right: 14px; bottom: 12px; background: #000b; color: #fff; font: 12px/1 system-ui; padding: 6px 10px; border-radius: 6px; z-index: 30; }
+
+/* Graphs (the Monitoring tab) */
+.graphs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.graph { border: 1px solid var(--divider); border-radius: 12px; padding: 12px 16px 8px; background: var(--panel); }
+.graph h3 { margin: 0; font-size: 14px; }
+.graph .sub { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+.graph svg { width: 100%; height: 150px; display: block; }
+.graph .grid line { stroke: var(--divider); stroke-width: 1; }
+.graph .axis text { fill: var(--muted); font-size: 10px; }
+.graph .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); padding-top: 4px; }
+.graph .legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: 3px; margin-right: 5px; }
+.segmented { display: inline-flex; border: 1px solid var(--input); border-radius: 20px; overflow: hidden; }
+.segmented span { padding: 4px 14px; font-weight: 700; border-left: 1px solid var(--input); }
+.segmented span:first-child { border-left: 0; }
+.segmented span.on { background: var(--link); color: #fff; }
+.kv-row { display: grid; grid-template-columns: 1.3fr 1fr 1fr auto; gap: 12px; align-items: end; margin-bottom: 10px; }
+.code { font: 13px/20px var(--mono); background: var(--soft); border: 1px solid var(--divider); border-radius: 8px; padding: 12px 14px; white-space: pre; }
+
+/* Room under the page for the caption */
+.content { padding-bottom: 72px; }

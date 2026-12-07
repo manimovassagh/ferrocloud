@@ -357,7 +357,7 @@ gives '"Values"' cw get-metric-data --start-time "$(date -u -d '-5 min' +%FT%TZ)
     --metric-data-queries '[{"Id":"h","MetricStat":{"Metric":{"Namespace":"CliApp","MetricName":"Hits","Dimensions":[{"Name":"Page","Value":"home"}]},"Period":60,"Stat":"Sum"},"ReturnData":false},{"Id":"double","Expression":"h * 2"}]'
 fails_with InvalidParameterValue cw put-metric-data --namespace AWS/Mine --metric-name x --value 1
 cw put-metric-alarm --alarm-name cli-hits --namespace CliApp --metric-name Hits --dimensions Name=Page,Value=home \
-    --statistic Sum --period 60 --evaluation-periods 1 --threshold 5 --comparison-operator GreaterThanThreshold
+    --statistic Sum --period 60 --evaluation-periods 2 --datapoints-to-alarm 1 --threshold 5 --comparison-operator GreaterThanThreshold
 gives '"StateValue": "ALARM"' cw describe-alarms --alarm-names cli-hits
 gives StateUpdate cw describe-alarm-history --alarm-name cli-hits
 cw set-alarm-state --alarm-name cli-hits --state-value OK --state-reason "by hand"

@@ -2,3 +2,4 @@
 /console/node_modules
 /dist
 /stage
+/docs/mockups/*.html

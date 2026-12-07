@@ -46,9 +46,9 @@
     return new Date(ms).toLocaleTimeString([], { hour12: false });
   }
   function duration(ms) {
-    const s = Math.floor(ms / 1e3);
-    if (s < 60) return `${s} s`;
-    const m = Math.floor(s / 60);
+    const s2 = Math.floor(ms / 1e3);
+    if (s2 < 60) return `${s2} s`;
+    const m = Math.floor(s2 / 60);
     if (m < 60) return `${m} min`;
     const d = Math.floor(m / 1440);
     if (d > 0) return `${d} d ${Math.floor(m % 1440 / 60)} h`;
@@ -222,10 +222,10 @@
     return [...list].sort((a, b) => rank(a.name) - rank(b.name));
   }
   function catalogue(services2) {
-    const have = new Set(services2.map((s) => s.name));
+    const have = new Set(services2.map((s2) => s2.name));
     const planned = Object.entries(CATALOG).filter(([name, entry]) => entry.planned && !have.has(name)).map(([name, entry]) => ({ name, title: entry.title ?? name, planned: entry.planned }));
-    const all = [...services2.map((s) => ({ name: s.name, title: s.title, service: s })), ...planned];
-    return CATEGORIES.map((c) => ({ category: c.name, services: all.filter((s) => look(s.name).category === c.name) })).filter(
+    const all = [...services2.map((s2) => ({ name: s2.name, title: s2.title, service: s2 })), ...planned];
+    return CATEGORIES.map((c) => ({ category: c.name, services: all.filter((s2) => look(s2.name).category === c.name) })).filter(
       (g) => g.services.length
     );
   }
@@ -253,7 +253,7 @@
     return state.inventory?.services ?? [];
   }
   function service(name) {
-    return services().find((s) => s.name === name);
+    return services().find((s2) => s2.name === name);
   }
   function matches(fields) {
     const needle = state.filter.trim().toLowerCase();
@@ -277,11 +277,11 @@
     );
   }
   function renderPins() {
-    const have = new Set(services().map((s) => s.name));
+    const have = new Set(services().map((s2) => s2.name));
     fill(
       $("pins"),
       PINNED.filter((name) => have.has(name)).map(
-        (name) => h("a", { href: `#/s/${name}` }, serviceTile(name, 18), services().find((s) => s.name === name)?.title ?? name)
+        (name) => h("a", { href: `#/s/${name}` }, serviceTile(name, 18), services().find((s2) => s2.name === name)?.title ?? name)
       ),
       h("span", { class: "sep" }),
       h("a", { href: "#/requests", class: "muted" }, icon("activity", 15), "Requests")
@@ -297,11 +297,11 @@
           null,
           h("h3", null, category2),
           list.map(
-            (s) => h(
+            (s2) => h(
               "a",
-              { href: s.planned ? null : `#/s/${s.name}`, class: s.planned ? "soon" : null },
-              serviceTile(s.name, 28),
-              h("span", null, h("b", null, s.title), h("small", null, s.planned ? `${look(s.name).about} · ${s.planned}` : look(s.name).about))
+              { href: s2.planned ? null : `#/s/${s2.name}`, class: s2.planned ? "soon" : null },
+              serviceTile(s2.name, 28),
+              h("span", null, h("b", null, s2.title), h("small", null, s2.planned ? `${look(s2.name).about} · ${s2.planned}` : look(s2.name).about))
             )
           )
         )
@@ -318,16 +318,16 @@
     const needle = text.trim().toLowerCase();
     if (!needle) return [];
     const found = [];
-    for (const s of ordered(services())) {
-      if (`${s.title} ${s.name} ${look(s.name).about}`.toLowerCase().includes(needle)) {
-        found.push(result(`#/s/${s.name}`, serviceTile(s.name, 24), s.title, look(s.name).about));
+    for (const s2 of ordered(services())) {
+      if (`${s2.title} ${s2.name} ${look(s2.name).about}`.toLowerCase().includes(needle)) {
+        found.push(result(`#/s/${s2.name}`, serviceTile(s2.name, 24), s2.title, look(s2.name).about));
       }
-      for (const listing of s.listings) {
+      for (const listing of s2.listings) {
         for (const item of listing.items) {
           if (!(item.cells[0] ?? "").toLowerCase().includes(needle)) continue;
-          const browser = BROWSERS[s.name];
-          const href = browser?.page ? `#/s/${s.name}/${encodeURIComponent(item.cells[0])}/` : `#/s/${s.name}`;
-          found.push(result(href, serviceTile(s.name, 24), item.cells[0], `${s.title} · ${listing.title}`));
+          const browser = BROWSERS[s2.name];
+          const href = browser?.page ? `#/s/${s2.name}/${encodeURIComponent(item.cells[0])}/` : `#/s/${s2.name}`;
+          found.push(result(href, serviceTile(s2.name, 24), item.cells[0], `${s2.title} · ${listing.title}`));
         }
       }
     }
@@ -378,24 +378,24 @@
   }
   function renderSide(route2) {
     const side = $("side");
-    const s = route2.page === "service" ? services().find((x) => x.name === route2.name) : void 0;
-    document.body.classList.toggle("with-side", Boolean(s));
-    if (!s) {
+    const s2 = route2.page === "service" ? services().find((x) => x.name === route2.name) : void 0;
+    document.body.classList.toggle("with-side", Boolean(s2));
+    if (!s2) {
       side.replaceChildren();
       return;
     }
-    const chosen = state.tab[s.name] ?? 0;
+    const chosen = state.tab[s2.name] ?? 0;
     fill(
       side,
-      h("a", { class: "side-title", href: `#/s/${s.name}` }, serviceTile(s.name, 28), h("span", null, s.title)),
-      s.listings.map(
+      h("a", { class: "side-title", href: `#/s/${s2.name}` }, serviceTile(s2.name, 28), h("span", null, s2.title)),
+      s2.listings.map(
         (l, i) => h(
           "a",
           {
-            href: `#/s/${s.name}`,
+            href: `#/s/${s2.name}`,
             class: i === chosen && !route2.path ? "on" : null,
             onclick: () => {
-              state.tab[s.name] = i;
+              state.tab[s2.name] = i;
             }
           },
           l.title,
@@ -403,7 +403,7 @@
         )
       ),
       h("hr"),
-      h("a", { href: "#/requests", onclick: () => state.filter = s.name }, "Requests to ", s.title)
+      h("a", { href: "#/requests", onclick: () => state.filter = s2.name }, "Requests to ", s2.title)
     );
   }
   function openDrawer(title, ...content) {
@@ -476,23 +476,51 @@
       }
     });
   }
-  function table(columns, rows, empty2) {
+  function table(columns, rows, empty2, options = {}) {
     const body = h("tbody");
     const wrap = h("div", { class: "table" });
     let opened = null;
+    const chosen = /* @__PURE__ */ new Set();
+    let keys = [];
+    const all = h("input", { type: "checkbox", "aria-label": "Choose all" });
+    const changed = () => {
+      all.checked = keys.length > 0 && keys.every((k) => chosen.has(k));
+      all.indeterminate = !all.checked && keys.some((k) => chosen.has(k));
+      options.onSelect?.([...chosen]);
+    };
+    all.addEventListener("change", () => {
+      for (const k of keys) {
+        if (all.checked) chosen.add(k);
+        else chosen.delete(k);
+      }
+      body.querySelectorAll("td.pick input").forEach((box) => box.checked = all.checked);
+      body.querySelectorAll("tr").forEach((tr) => tr.classList.toggle("chosen", all.checked));
+      changed();
+    });
     const update2 = () => {
-      const shown = rows();
-      if (!shown.length) {
+      const shown2 = rows();
+      keys = shown2.map((r) => r.key);
+      for (const k of [...chosen]) if (!keys.includes(k)) chosen.delete(k);
+      if (!shown2.length) {
         fill(wrap, empty2());
+        changed();
         return;
       }
       fill(
         body,
-        shown.map((row) => {
+        shown2.map((row) => {
+          const box = h("input", { type: "checkbox", checked: chosen.has(row.key), "aria-label": "Choose" });
+          const pick = options.select ? h("td", { class: "pick", onclick: (e) => e.stopPropagation() }, box) : null;
+          box.addEventListener("change", () => {
+            if (box.checked) chosen.add(row.key);
+            else chosen.delete(row.key);
+            box.closest("tr")?.classList.toggle("chosen", box.checked);
+            changed();
+          });
           const tr = h(
             "tr",
             {
-              class: !$("drawer").hidden && row.key === opened ? "on" : null,
+              class: [!$("drawer").hidden && row.key === opened ? "on" : "", chosen.has(row.key) ? "chosen" : ""].join(" ").trim() || null,
               onclick: () => {
                 body.querySelectorAll("tr.on").forEach((r) => r.classList.remove("on"));
                 tr.classList.add("on");
@@ -500,6 +528,7 @@
                 row.open();
               }
             },
+            pick,
             row.cells.map(
               (cell, i) => h("td", { class: row.mono?.includes(i) ? "mono" : null, title: typeof cell === "string" ? cell : null }, cell)
             )
@@ -507,12 +536,17 @@
           return tr;
         })
       );
+      const head = h("tr", null, options.select ? h("th", { class: "pick" }, all) : null, (typeof columns === "function" ? columns() : columns).map((c) => h("th", null, c)));
+      const thead = wrap.querySelector("thead");
       if (!wrap.contains(body)) {
-        fill(wrap, h("table", null, h("thead", null, h("tr", null, columns.map((c) => h("th", null, c)))), body));
+        fill(wrap, h("table", null, h("thead", null, head), body));
+      } else if (thead && thead.textContent !== head.textContent) {
+        thead.replaceChildren(head);
       }
+      changed();
     };
     update2();
-    return { el: wrap, update: update2 };
+    return { el: wrap, update: update2, selected: () => [...chosen] };
   }
   function empty(title, line2, command) {
     return h("div", { class: "empty" }, h("strong", null, title), line2 ? h("p", null, line2) : null, command ? h("code", null, command) : null);
@@ -520,6 +554,20 @@
   function filtered(items) {
     return items.filter((item) => matches(item.cells));
   }
+
+  // aws.ts
+  async function call(target, operation2, input) {
+    const response = await fetch("/", {
+      method: "POST",
+      headers: { "x-amz-target": `${target}.${operation2}`, "content-type": "application/x-amz-json-1.0" },
+      body: JSON.stringify(input)
+    });
+    const answer = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(String(answer.message ?? answer.Message ?? `${operation2}: ${response.status}`));
+    return answer;
+  }
+  var dynamodb = (operation2, input) => call("DynamoDB_20120810", operation2, input);
+  var cloudwatch = (operation2, input) => call("GraniteServiceVersion20100801", operation2, input);
 
   // form.ts
   function field(label, control, options = {}) {
@@ -637,18 +685,1302 @@
   }
   function confirmDanger(options) {
     const body = [h("div", { class: "alert warn" }, h("span", null, options.warning))];
-    let typed = null;
+    let typed2 = null;
     if (options.typeName) {
-      typed = textInput({ placeholder: options.typeName, mono: true });
-      body.push(field(`To confirm, type "${options.typeName}" in the field.`, typed).el);
+      typed2 = textInput({ placeholder: options.typeName, mono: true });
+      body.push(field(`To confirm, type "${options.typeName}" in the field.`, typed2).el);
     }
     const open = dialog({ title: options.title, body, action: options.action, danger: true, confirm: options.run });
-    if (typed) {
-      const input = typed;
+    if (typed2) {
+      const input = typed2;
       open.enable(false);
       input.addEventListener("input", () => open.enable(input.value === options.typeName));
     }
   }
+
+  // items.ts
+  var PAGE = 50;
+  var COLUMNS = 10;
+  function plain(v) {
+    const [type, x] = Object.entries(v)[0] ?? ["NULL", true];
+    switch (type) {
+      case "N":
+        return Number(x);
+      case "NS":
+        return x.map(Number);
+      case "NULL":
+        return null;
+      case "L":
+        return x.map(plain);
+      case "M":
+        return Object.fromEntries(Object.entries(x).map(([k, inner]) => [k, plain(inner)]));
+      default:
+        return x;
+    }
+  }
+  function typed(x) {
+    if (x === null) return { NULL: true };
+    if (typeof x === "string") return { S: x };
+    if (typeof x === "number") return { N: String(x) };
+    if (typeof x === "boolean") return { BOOL: x };
+    if (Array.isArray(x)) return { L: x.map(typed) };
+    return { M: Object.fromEntries(Object.entries(x).map(([k, inner]) => [k, typed(inner)])) };
+  }
+  function shown(v) {
+    if (!v) return "";
+    const [type, x] = Object.entries(v)[0] ?? ["", ""];
+    if (type === "S" || type === "N" || type === "B") return String(x);
+    if (type === "BOOL") return String(x);
+    if (type === "NULL") return "null";
+    if (type === "SS" || type === "NS" || type === "BS") return `{ ${x.join(", ")} }`;
+    return JSON.stringify(plain(v));
+  }
+  var TYPES = [
+    ["S", "String"],
+    ["N", "Number"],
+    ["BOOL", "Boolean"],
+    ["NULL", "Null"],
+    ["SS", "String set"],
+    ["NS", "Number set"],
+    ["B", "Binary (base64)"],
+    ["L", "List (JSON)"],
+    ["M", "Map (JSON)"]
+  ];
+  var NUMBER = /^-?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/;
+  function fromRow(type, text) {
+    const t = text.trim();
+    switch (type) {
+      case "S":
+        return text ? { S: text } : "A string can't be empty.";
+      case "N":
+        return NUMBER.test(t) ? { N: t } : "A number, like 42 or -3.5.";
+      case "B":
+        return /^[A-Za-z0-9+/]+={0,2}$/.test(t) ? { B: t } : "Base64, like aGVsbG8=.";
+      case "BOOL":
+        return t === "true" || t === "false" ? { BOOL: t === "true" } : "true or false.";
+      case "NULL":
+        return { NULL: true };
+      case "SS":
+      case "NS": {
+        const parts = [...new Set(t.split(",").map((p) => p.trim()).filter(Boolean))];
+        if (!parts.length) return "One or more values, with commas between them.";
+        if (type === "NS" && !parts.every((p) => NUMBER.test(p))) return "Numbers, with commas between them.";
+        return { [type]: parts };
+      }
+      default: {
+        try {
+          const x = JSON.parse(t);
+          if (type === "L" && !Array.isArray(x)) return 'A JSON list, like [1, "two"].';
+          if (type === "M" && (typeof x !== "object" || x === null || Array.isArray(x))) return 'A JSON object, like {"a": 1}.';
+          return typed(x);
+        } catch {
+          return "JSON that can be read.";
+        }
+      }
+    }
+  }
+  function toRow(v) {
+    const [type, x] = Object.entries(v)[0] ?? ["S", ""];
+    if (type === "SS" || type === "NS") return [type, x.join(", ")];
+    if (type === "L" || type === "M") return [type, JSON.stringify(plain(v))];
+    if (type === "NULL") return ["NULL", ""];
+    if (type === "BS") return ["L", JSON.stringify(x)];
+    return [type, String(x)];
+  }
+  function keyText(info2, item) {
+    return JSON.stringify([item[info2.hash.name], info2.range ? item[info2.range.name] : null]);
+  }
+  function keyOf(info2, item) {
+    const key = { [info2.hash.name]: item[info2.hash.name] };
+    if (info2.range) key[info2.range.name] = item[info2.range.name];
+    return key;
+  }
+  function select(options, chosen) {
+    return h("select", { class: "input" }, options.map(([value, label]) => h("option", { value, selected: value === chosen }, label)));
+  }
+  function segmented(labels, chosen, onChange) {
+    let current2 = chosen;
+    const buttons = labels.map(
+      (label, i) => h("button", {
+        type: "button",
+        class: i === chosen ? "on" : null,
+        onclick: () => {
+          current2 = i;
+          buttons.forEach((b, j) => b.classList.toggle("on", j === i));
+          onChange(i);
+        }
+      }, label)
+    );
+    return { el: h("div", { class: "segmented", role: "group" }, buttons), value: () => current2 };
+  }
+  function itemsPath(info2, rest = "items") {
+    return `#/s/dynamodb/${encodeURIComponent(info2.name)}/${rest}`;
+  }
+  var KEY_CONDITIONS = [
+    ["=", "Equal to"],
+    ["<", "Less than"],
+    ["<=", "Less than or equal to"],
+    [">", "Greater than"],
+    [">=", "Greater than or equal to"],
+    ["between", "Between"],
+    ["begins_with", "Begins with"]
+  ];
+  var FILTER_CONDITIONS = [
+    ["=", "Equal to"],
+    ["<>", "Not equal to"],
+    ["<", "Less than"],
+    ["<=", "Less than or equal to"],
+    [">", "Greater than"],
+    [">=", "Greater than or equal to"],
+    ["contains", "Contains"],
+    ["begins_with", "Begins with"],
+    ["exists", "Exists"],
+    ["not_exists", "Not exists"]
+  ];
+  function explore(info2) {
+    const mode = segmented(["Scan", "Query"], 0, () => shape());
+    const source = select([["", `Table: ${info2.name}`], ...info2.indexes.map((i) => [i.name, `Index: ${i.name}`])]);
+    const keys = () => {
+      const index = info2.indexes.find((i) => i.name === source.value);
+      return index ? { hash: index.hash, range: index.range } : { hash: info2.hash, range: info2.range };
+    };
+    const hashValue = textInput({ mono: true });
+    const rangeOp = select(KEY_CONDITIONS);
+    const rangeValue = textInput({ mono: true });
+    const rangeTo = textInput({ mono: true, placeholder: "and" });
+    const hashLabel = h("label");
+    const rangeLabel = h("label");
+    const queryFields = h(
+      "div",
+      { class: "two" },
+      h("div", { class: "field" }, hashLabel, hashValue),
+      h("div", { class: "field" }, rangeLabel, h("div", { class: "inline" }, rangeOp, rangeValue, rangeTo))
+    );
+    const problem = h("div", { class: "alert bad", hidden: true });
+    const filters = [];
+    const filterRows = h("div", { class: "filters" });
+    const addFilter = () => {
+      const f = {
+        el: h("div", { class: "filter-row" }),
+        name: textInput({ placeholder: "Attribute name", mono: true }),
+        op: select(FILTER_CONDITIONS),
+        type: select([["S", "String"], ["N", "Number"], ["BOOL", "Boolean"]]),
+        value: textInput({ placeholder: "Value", mono: true })
+      };
+      f.op.addEventListener("change", () => {
+        const needs = !f.op.value.endsWith("exists");
+        f.value.hidden = f.type.hidden = !needs;
+      });
+      f.el.append(f.name, f.op, f.type, f.value, button("Remove", () => {
+        filters.splice(filters.indexOf(f), 1);
+        f.el.remove();
+      }));
+      filters.push(f);
+      filterRows.append(f.el);
+    };
+    const shape = () => {
+      const query = mode.value() === 1;
+      queryFields.hidden = !query;
+      const k = keys();
+      hashLabel.textContent = `${k.hash.name} (Partition key)`;
+      rangeLabel.replaceChildren(k.range ? `${k.range.name} (Sort key)` : "No sort key", k.range ? h("span", { class: "optional" }, " - optional") : "");
+      rangeOp.disabled = rangeValue.disabled = !k.range;
+      rangeTo.hidden = rangeOp.value !== "between";
+    };
+    source.addEventListener("change", shape);
+    rangeOp.addEventListener("change", shape);
+    let found = [];
+    let next = null;
+    let read2 = 0;
+    const summary = h("div", { class: "alert info", hidden: true });
+    const columns = () => {
+      const first = [info2.hash.name, ...info2.range ? [info2.range.name] : []];
+      const others = /* @__PURE__ */ new Set();
+      for (const item of found) for (const name of Object.keys(item)) if (!first.includes(name)) others.add(name);
+      return [...first, ...[...others].sort().slice(0, COLUMNS)];
+    };
+    const byKey = () => new Map(found.map((item) => [keyText(info2, item), item]));
+    const deleteButton = iconButton("trash", "Delete", () => removeChosen(), "danger");
+    deleteButton.disabled = true;
+    const list = table(
+      columns,
+      () => {
+        const names = columns();
+        return found.map((item) => ({
+          key: keyText(info2, item),
+          cells: names.map((n) => shown(item[n])),
+          mono: names.map((_, i) => i),
+          open: () => openItem(item)
+        }));
+      },
+      () => empty(read2 ? "No items match" : "No items yet", read2 ? "Try other values or filters." : "Create one, or put one from your code:", read2 ? void 0 : `aws dynamodb put-item --table-name ${info2.name} --item '{"${info2.hash.name}": {"${info2.hash.type}": "1"}}'`),
+      {
+        select: true,
+        onSelect: (chosen) => {
+          deleteButton.disabled = !chosen.length;
+          deleteButton.lastChild.textContent = chosen.length ? `Delete (${chosen.length})` : "Delete";
+        }
+      }
+    );
+    const more = button("Load more", () => void run(true));
+    more.hidden = true;
+    async function run(more_ = false) {
+      problem.hidden = true;
+      const names = {};
+      const values = {};
+      const name = (n) => {
+        const id = `#n${Object.keys(names).length}`;
+        names[id] = n;
+        return id;
+      };
+      const value = (type, text) => {
+        const v = type === "BOOL" ? { BOOL: text.trim() === "true" } : { [type]: type === "N" ? text.trim() : text };
+        if (type === "N" && !NUMBER.test(text.trim())) throw new Error(`"${text}" isn't a number.`);
+        const id = `:v${Object.keys(values).length}`;
+        values[id] = v;
+        return id;
+      };
+      const input = { TableName: info2.name, Limit: PAGE };
+      try {
+        if (source.value) input.IndexName = source.value;
+        if (mode.value() === 1) {
+          const k = keys();
+          if (!hashValue.value) throw new Error(`A query needs a value for ${k.hash.name}.`);
+          let condition = `${name(k.hash.name)} = ${value(k.hash.type, hashValue.value)}`;
+          if (k.range && rangeValue.value) {
+            const r = name(k.range.name);
+            const op = rangeOp.value;
+            condition += op === "between" ? ` AND ${r} BETWEEN ${value(k.range.type, rangeValue.value)} AND ${value(k.range.type, rangeTo.value)}` : op === "begins_with" ? ` AND begins_with(${r}, ${value(k.range.type, rangeValue.value)})` : ` AND ${r} ${op} ${value(k.range.type, rangeValue.value)}`;
+          }
+          input.KeyConditionExpression = condition;
+        }
+        const parts = filters.filter((f) => f.name.value.trim()).map((f) => {
+          const n = name(f.name.value.trim());
+          const op = f.op.value;
+          if (op === "exists") return `attribute_exists(${n})`;
+          if (op === "not_exists") return `attribute_not_exists(${n})`;
+          const v = value(f.type.value, f.value.value);
+          return op === "contains" || op === "begins_with" ? `${op}(${n}, ${v})` : `${n} ${op} ${v}`;
+        });
+        if (parts.length) input.FilterExpression = parts.join(" AND ");
+      } catch (e) {
+        problem.textContent = e.message;
+        problem.hidden = false;
+        return;
+      }
+      if (Object.keys(names).length) input.ExpressionAttributeNames = names;
+      if (Object.keys(values).length) input.ExpressionAttributeValues = values;
+      if (more_ && next) input.ExclusiveStartKey = next;
+      try {
+        const answer = await dynamodb(mode.value() === 1 ? "Query" : "Scan", input);
+        found = more_ ? found.concat(answer.Items ?? []) : answer.Items ?? [];
+        read2 = (more_ ? read2 : 0) + (answer.ScannedCount ?? 0);
+        next = answer.LastEvaluatedKey ?? null;
+      } catch (e) {
+        problem.textContent = e.message;
+        problem.hidden = false;
+        return;
+      }
+      more.hidden = !next;
+      summary.hidden = false;
+      summary.textContent = `Completed. Items returned: ${found.length} · Items read: ${read2}${next ? " · More to load" : ""}`;
+      list.update();
+      const count = results.querySelector("h2 .count");
+      if (count) count.textContent = ` (${found.length}${next ? "+" : ""})`;
+    }
+    function openItem(item) {
+      const key = encodeURIComponent(JSON.stringify(keyOf(info2, item)));
+      const text = JSON.stringify(item, null, 2);
+      openDrawer(
+        shown(item[info2.hash.name]) + (info2.range ? ` · ${shown(item[info2.range.name])}` : ""),
+        h(
+          "div",
+          { class: "actions" },
+          iconButton("sliders", "Edit", () => location.hash = itemsPath(info2, `+edit/${key}`), "primary"),
+          iconButton("copy", "Duplicate", () => location.hash = itemsPath(info2, `+copy/${key}`)),
+          iconButton("trash", "Delete", () => removeItems([item]), "danger")
+        ),
+        h("h3", null, "Item", button([" Copy JSON"], (e) => void copy(text, e.currentTarget), "link")),
+        h("pre", null, text)
+      );
+    }
+    function removeItems(items) {
+      confirmDanger({
+        title: items.length === 1 ? "Delete this item?" : `Delete ${items.length} items?`,
+        warning: "Deleted items can't be brought back.",
+        typeName: items.length > 1 ? "delete" : void 0,
+        action: "Delete",
+        run: async () => {
+          for (let i = 0; i < items.length; i += 25) {
+            const requests = items.slice(i, i + 25).map((item) => ({ DeleteRequest: { Key: keyOf(info2, item) } }));
+            await dynamodb("BatchWriteItem", { RequestItems: { [info2.name]: requests } });
+          }
+          closeDrawer();
+          notice(items.length === 1 ? "Deleted the item" : `Deleted ${items.length} items`);
+          void run();
+        }
+      });
+    }
+    function removeChosen() {
+      const all = byKey();
+      removeItems(list.selected().map((k) => all.get(String(k))).filter((x) => Boolean(x)));
+    }
+    const results = container(
+      "Items returned",
+      {
+        count: 0,
+        actions: [
+          iconButton("refresh", "Refresh", () => void run()),
+          deleteButton,
+          iconButton("plus", "Create item", () => location.hash = itemsPath(info2, "+item"), "primary")
+        ]
+      },
+      list.el,
+      h("div", { class: "more" }, more)
+    );
+    addFilter();
+    shape();
+    void run();
+    return h(
+      "div",
+      null,
+      container(
+        "Scan or query items",
+        { actions: [mode.el] },
+        h(
+          "div",
+          { class: "body" },
+          problem,
+          h("div", { class: "two" }, field("Table or index", source).el, h("div")),
+          queryFields,
+          h("h3", { class: "sub" }, "Filters ", h("span", { class: "optional" }, "- optional")),
+          filterRows,
+          h(
+            "div",
+            { class: "row-actions" },
+            button("Add filter", addFilter),
+            h("span", { class: "grow" }),
+            button("Reset", () => {
+              hashValue.value = rangeValue.value = rangeTo.value = "";
+              filters.splice(0).forEach((f) => f.el.remove());
+              addFilter();
+              void run();
+            }),
+            button("Run", () => void run(), "primary")
+          )
+        )
+      ),
+      summary,
+      results
+    );
+  }
+  async function editor(main, info2, what) {
+    const [kind, keyJson] = [what.split("/")[0], decodeURIComponent(what.split("/").slice(1).join("/"))];
+    const editing = kind === "+edit";
+    let start3 = {};
+    if (keyJson) {
+      try {
+        start3 = (await dynamodb("GetItem", { TableName: info2.name, Key: JSON.parse(keyJson) })).Item ?? {};
+      } catch (e) {
+        notice(e.message, "bad");
+      }
+    }
+    const keyNames = [info2.hash, ...info2.range ? [info2.range] : []];
+    const rows = [];
+    const body = h("tbody");
+    const addRow = (name, value, key) => {
+      const [type, text] = value ? toRow(value) : [key?.type ?? "S", ""];
+      const row = {
+        el: h("tr"),
+        name: textInput({ value: name, mono: true, placeholder: "Attribute name" }),
+        value: textInput({ value: text, mono: true }),
+        type: select(key ? TYPES.filter(([t]) => t === key.type) : TYPES, type),
+        error: h("div", { class: "field-error", hidden: true }),
+        key: Boolean(key)
+      };
+      row.name.readOnly = row.key;
+      row.value.readOnly = row.key && editing;
+      const hideValue = () => row.value.hidden = row.type.value === "NULL";
+      row.type.addEventListener("change", hideValue);
+      hideValue();
+      row.el.append(
+        h("td", null, row.name),
+        h("td", null, row.value, row.error),
+        h("td", null, row.type),
+        h(
+          "td",
+          null,
+          key ? h("span", { class: "tag" }, key === info2.hash ? "Partition key" : "Sort key") : button("Remove", () => {
+            rows.splice(rows.indexOf(row), 1);
+            row.el.remove();
+          }, "link")
+        )
+      );
+      rows.push(row);
+      body.append(row.el);
+    };
+    for (const k of keyNames) addRow(k.name, start3[k.name] ?? null, k);
+    for (const [name, value] of Object.entries(start3)) if (!keyNames.some((k) => k.name === name)) addRow(name, value, null);
+    const fromForm = () => {
+      const item = {};
+      let ok = true;
+      for (const row of rows) {
+        const name = row.name.value.trim();
+        const value = fromRow(row.type.value, row.value.value);
+        const problem = !name ? "A name is needed." : name in item ? "This name is used twice." : typeof value === "string" ? value : null;
+        row.error.hidden = !problem;
+        row.error.textContent = problem ? `⚠ ${problem}` : "";
+        if (problem) ok = false;
+        else item[name] = value;
+      }
+      return ok ? item : null;
+    };
+    const json = h("textarea", { class: "input mono code", rows: 16, spellcheck: "false" });
+    const jsonError = h("div", { class: "field-error", hidden: true });
+    const fromJson = () => {
+      try {
+        const item = JSON.parse(json.value);
+        if (typeof item !== "object" || item === null || Array.isArray(item)) throw new Error("An object of attributes is needed.");
+        for (const k of keyNames) if (!item[k.name]?.[k.type]) throw new Error(`${k.name} needs a ${k.type} value: {"${k.type}": "…"}.`);
+        jsonError.hidden = true;
+        return item;
+      } catch (e) {
+        jsonError.hidden = false;
+        jsonError.textContent = `⚠ ${e.message}`;
+        return null;
+      }
+    };
+    const formView = h("div", null, h("table", { class: "attributes" }, h("thead", null, h("tr", null, h("th", null, "Attribute name"), h("th", null, "Value"), h("th", null, "Type"), h("th"))), body), h("div", { class: "row-actions" }, iconButton("plus", "Add attribute", () => addRow("", null, null))));
+    const jsonView = h("div", { hidden: true }, h("p", { class: "muted" }, 'The item in DynamoDB JSON: each value with its type, like {"S": "text"} or {"N": "42"}.'), json, jsonError);
+    const view = segmented(["Form", "JSON view"], 0, (i) => {
+      if (i === 1) {
+        const item = fromForm();
+        if (!item) {
+          notice("Fix the form first", "bad");
+          view.el.querySelectorAll("button").forEach((b, j) => b.classList.toggle("on", j === 0));
+          return;
+        }
+        json.value = JSON.stringify(item, null, 2);
+      } else {
+        const item = fromJson();
+        if (!item) {
+          view.el.querySelectorAll("button").forEach((b, j) => b.classList.toggle("on", j === 1));
+          return;
+        }
+        rows.splice(0).forEach((r) => r.el.remove());
+        for (const k of keyNames) addRow(k.name, item[k.name] ?? null, k);
+        for (const [name, value] of Object.entries(item)) if (!keyNames.some((k) => k.name === name)) addRow(name, value, null);
+      }
+      formView.hidden = i === 1;
+      jsonView.hidden = i === 0;
+    });
+    const jsonShown = () => !jsonView.hidden;
+    const save = async () => {
+      const item = jsonShown() ? fromJson() : fromForm();
+      if (!item) return;
+      const input = { TableName: info2.name, Item: item };
+      if (!editing) {
+        input.ConditionExpression = "attribute_not_exists(#k)";
+        input.ExpressionAttributeNames = { "#k": info2.hash.name };
+      }
+      try {
+        await dynamodb("PutItem", input);
+      } catch (e) {
+        const message = e.message;
+        notice(/conditional/i.test(message) ? "An item with this key is already there: edit it instead." : message, "bad");
+        return;
+      }
+      notice(editing ? "Saved the item" : "Created the item");
+      location.hash = itemsPath(info2);
+    };
+    const title = editing ? "Edit item" : "Create item";
+    main.replaceChildren(
+      crumbs(["DynamoDB", "#/s/dynamodb"], ["Tables", "#/s/dynamodb"], [info2.name, itemsPath(info2)], [title, null]),
+      heading(
+        h("span", { class: "with-tile" }, serviceTile("dynamodb", 40), title),
+        editing ? "Its key can't change; everything else can. Saved with PutItem." : "The key attributes come first; add any others. Saved with PutItem.",
+        view.el
+      ),
+      container("Attributes", {}, h("div", { class: "body" }, formView, jsonView)),
+      h("div", { class: "form-actions" }, button("Cancel", () => location.hash = itemsPath(info2), "link"), button(editing ? "Save changes" : "Create item", () => void save(), "primary"))
+    );
+  }
+
+  // monitoring.ts
+  var RANGES = [
+    ["1h", 3600, 60],
+    ["3h", 3 * 3600, 60],
+    ["12h", 12 * 3600, 300],
+    ["1d", 86400, 300],
+    ["1w", 7 * 86400, 3600]
+  ];
+  var FRESH_MS = 15e3;
+  var COLORS = ["#688ae8", "#2ea597", "#c33d69", "#e07941", "#8456ce", "#3184c2"];
+  function dimensionList(d) {
+    return Object.entries(d).map(([Name, Value]) => ({ Name, Value }));
+  }
+  function clock(seconds, long) {
+    const at = new Date(seconds * 1e3);
+    const time2 = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return long ? `${at.toLocaleDateString([], { month: "short", day: "numeric" })} ${time2}` : time2;
+  }
+  function top(max) {
+    if (max <= 0) return 3;
+    const step = 10 ** Math.floor(Math.log10(max / 3));
+    for (const m of [1, 2, 2.5, 5, 10]) if (step * m * 3 >= max) return step * m * 3;
+    return max;
+  }
+  function number(v) {
+    return Math.abs(v) >= 100 || Number.isInteger(v) ? Math.round(v).toLocaleString() : v.toFixed(2);
+  }
+  var SVG = "http://www.w3.org/2000/svg";
+  function s(tag, attributes) {
+    const el = document.createElementNS(SVG, tag);
+    for (const [k, v] of Object.entries(attributes)) el.setAttribute(k, String(v));
+    return el;
+  }
+  function chart(times, lines, long) {
+    const [w, ht, left, bottom, upper] = [360, 150, 34, 18, 8];
+    const max = top(Math.max(0, ...lines.flatMap((l) => l.values.filter((v) => v != null))));
+    const x = (i) => left + (times.length > 1 ? i * (w - left - 4) / (times.length - 1) : 0);
+    const y = (v) => upper + (1 - v / max) * (ht - bottom - upper);
+    const svg = s("svg", { viewBox: `0 0 ${w} ${ht}`, class: "graph-svg", role: "img" });
+    for (let i = 0; i < 4; i++) {
+      const v = max - i * max / 3;
+      svg.append(s("line", { x1: left, x2: w, y1: y(v), y2: y(v), class: "rule" }));
+      const label = s("text", { x: left - 6, y: y(v) + 3, "text-anchor": "end", class: "tick" });
+      label.textContent = number(v);
+      svg.append(label);
+    }
+    for (let i = 0; i < 5 && times.length > 1; i++) {
+      const at = Math.round(i * (times.length - 1) / 4);
+      const label = s("text", { x: x(at), y: ht - 4, "text-anchor": ["start", "middle", "middle", "middle", "end"][i], class: "tick" });
+      label.textContent = clock(times[at], long);
+      svg.append(label);
+    }
+    for (const line2 of lines) {
+      let d = "";
+      line2.values.forEach((v, i) => {
+        if (v == null) return;
+        d += `${d && line2.values[i - 1] != null ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
+      });
+      if (d) svg.append(s("path", { d, stroke: line2.color, class: "series" }));
+    }
+    const cursor = s("line", { y1: upper, y2: ht - bottom, class: "cursor", visibility: "hidden" });
+    svg.append(cursor);
+    const tip = h("div", { class: "graph-tip", hidden: true });
+    const holder = h("div", { class: "graph-plot" }, svg, tip);
+    svg.addEventListener("mousemove", (e) => {
+      if (!times.length) return;
+      const box = svg.getBoundingClientRect();
+      const at = (e.clientX - box.left) / box.width * w;
+      const i = Math.max(0, Math.min(times.length - 1, Math.round((at - left) / (w - left - 4) * (times.length - 1))));
+      cursor.setAttribute("x1", String(x(i)));
+      cursor.setAttribute("x2", String(x(i)));
+      cursor.setAttribute("visibility", "visible");
+      tip.hidden = false;
+      tip.replaceChildren(
+        h("b", null, clock(times[i], true)),
+        ...lines.map((l) => h("span", null, h("i", { style: `background:${l.color}` }), `${l.label}: `, l.values[i] == null ? "no data" : number(l.values[i])))
+      );
+      const right = x(i) / w * box.width > box.width / 2;
+      tip.style.left = right ? "" : `${x(i) / w * 100 + 2}%`;
+      tip.style.right = right ? `${100 - x(i) / w * 100 + 2}%` : "";
+    });
+    svg.addEventListener("mouseleave", () => {
+      cursor.setAttribute("visibility", "hidden");
+      tip.hidden = true;
+    });
+    return holder;
+  }
+  async function splitLines(graph) {
+    const split = graph.split;
+    if (!split) return graph.lines ?? [];
+    const found = await cloudwatch("ListMetrics", {
+      Namespace: split.namespace,
+      MetricName: split.metric,
+      Dimensions: dimensionList(split.dimensions)
+    });
+    const values = /* @__PURE__ */ new Set();
+    for (const m of found.Metrics ?? []) {
+      const dims = m.Dimensions ?? [];
+      if (dims.length !== Object.keys(split.dimensions).length + 1) continue;
+      const value = dims.find((d) => d.Name === split.by)?.Value;
+      if (value) values.add(value);
+    }
+    return [...values].sort().slice(0, COLORS.length).map((value) => ({
+      label: value,
+      namespace: split.namespace,
+      metric: split.metric,
+      dimensions: { ...split.dimensions, [split.by]: value },
+      stat: split.stat
+    }));
+  }
+  async function read(graphs, span, period) {
+    const end = Math.ceil(Date.now() / 1e3 / period) * period;
+    const start3 = end - span;
+    const times = [];
+    for (let t = start3; t < end; t += period) times.push(t);
+    const all = await Promise.all(graphs.map(splitLines));
+    const queries = all.flatMap(
+      (lines, g) => lines.map((line2, l) => ({
+        Id: `g${g}l${l}`,
+        MetricStat: {
+          Metric: { Namespace: line2.namespace, MetricName: line2.metric, Dimensions: dimensionList(line2.dimensions) },
+          Period: period,
+          Stat: line2.stat
+        }
+      }))
+    );
+    const results = {};
+    if (queries.length) {
+      const answer = await cloudwatch("GetMetricData", { MetricDataQueries: queries, StartTime: start3, EndTime: end, ScanBy: "TimestampAscending" });
+      for (const r of answer.MetricDataResults ?? []) {
+        const points = /* @__PURE__ */ new Map();
+        (r.Timestamps ?? []).forEach((t, i) => points.set(Math.round(t), r.Values[i]));
+        results[r.Id] = points;
+      }
+    }
+    const drawn = all.map(
+      (lines, g) => lines.map((line2, l) => {
+        const points = results[`g${g}l${l}`] ?? /* @__PURE__ */ new Map();
+        const none = line2.stat === "Sum" || line2.stat === "SampleCount" ? 0 : null;
+        return { label: line2.label, color: COLORS[l % COLORS.length], values: times.map((t) => points.get(t) ?? none) };
+      })
+    );
+    return { times, drawn };
+  }
+  function monitoring(graphs, alarms) {
+    let range = 1;
+    let loaded = 0;
+    const grid = h("div", { class: "graphs" });
+    const choices = RANGES.map(
+      ([label], i) => h("button", { class: i === range ? "on" : null, type: "button", onclick: () => choose(i) }, label)
+    );
+    const choose = (i) => {
+      range = i;
+      choices.forEach((c, j) => c.classList.toggle("on", j === i));
+      void load();
+    };
+    async function load() {
+      loaded = Date.now();
+      const [, span, period] = RANGES[range];
+      try {
+        const { times, drawn } = await read(graphs, span, period);
+        grid.replaceChildren(
+          ...graphs.map(
+            (graph, g) => h(
+              "div",
+              { class: "graph" },
+              h("h3", null, graph.title),
+              h("div", { class: "graph-about" }, graph.about, period >= 300 ? `, per ${period / 60} minutes` : ""),
+              drawn[g].length ? chart(times, drawn[g], span > 86400) : h("div", { class: "graph-empty" }, "No data yet"),
+              h("div", { class: "graph-legend" }, drawn[g].map((l) => h("span", null, h("i", { style: `background:${l.color}` }), l.label)))
+            )
+          )
+        );
+      } catch (e) {
+        grid.replaceChildren(empty("Couldn't read the metrics", e.message));
+      }
+      void loadAlarms();
+    }
+    let alarmRows = [];
+    const alarmTable = table(
+      ["Name", "State", "Metric", "Condition", "Last change"],
+      () => alarmRows.map((a) => ({
+        key: String(a.AlarmName),
+        cells: [
+          String(a.AlarmName),
+          stateLabel(String(a.StateValue)),
+          String(a.MetricName ?? "metric math"),
+          `${a.Statistic ?? ""} ${OPERATORS[String(a.ComparisonOperator)] ?? a.ComparisonOperator} ${a.Threshold} for ${a.EvaluationPeriods} × ${Number(a.Period) / 60} min`,
+          new Date(Number(a.StateUpdatedTimestamp) * 1e3).toLocaleString()
+        ],
+        open: () => openAlarm(a)
+      })),
+      () => empty("No alarms", "An alarm watches a metric and changes state when it crosses a threshold.")
+    );
+    async function loadAlarms() {
+      try {
+        const answer = await cloudwatch("DescribeAlarms", { MaxRecords: 100 });
+        alarmRows = (answer.MetricAlarms ?? []).filter(
+          (a) => alarms.owns(Object.fromEntries((a.Dimensions ?? []).map((d) => [d.Name, d.Value])))
+        );
+      } catch {
+        alarmRows = [];
+      }
+      alarmTable.update();
+      const count = el.querySelector(".alarms .count");
+      if (count) count.textContent = ` (${alarmRows.length})`;
+    }
+    function openAlarm(a) {
+      const name = String(a.AlarmName);
+      openDrawer(
+        name,
+        stateLabel(String(a.StateValue)),
+        h("h3", null, "Why"),
+        h("p", null, String(a.StateReason ?? "")),
+        h("dl", null, h("dt", null, "Metric"), h("dd", null, `${a.Namespace} ${a.MetricName}`), h("dt", null, "Updated"), h("dd", null, new Date(Number(a.StateUpdatedTimestamp) * 1e3).toLocaleString())),
+        h(
+          "div",
+          { class: "actions" },
+          iconButton("trash", "Delete alarm", () => confirmDanger({
+            title: `Delete alarm ${name}?`,
+            warning: "The alarm and its history are deleted.",
+            action: "Delete",
+            run: async () => {
+              await cloudwatch("DeleteAlarms", { AlarmNames: [name] });
+              notice(`Deleted alarm ${name}`);
+              void loadAlarms();
+            }
+          }), "danger")
+        )
+      );
+    }
+    const el = h(
+      "div",
+      null,
+      container(
+        "Monitoring",
+        {
+          info: "From CloudWatch",
+          actions: [h("div", { class: "segmented", role: "group", "aria-label": "Time range" }, choices), iconButton("refresh", "Refresh", () => void load())]
+        },
+        h("div", { class: "body" }, h("p", { class: "muted graph-note" }, "Every request is counted as it happens. Point at a graph to read its values."), grid)
+      ),
+      h(
+        "div",
+        { class: "alarms" },
+        container("Alarms", { count: 0, actions: [iconButton("bell", "Create alarm", () => createAlarm(alarms, () => void loadAlarms()))] }, alarmTable.el)
+      )
+    );
+    void load();
+    return {
+      el,
+      update() {
+        if (Date.now() - loaded > FRESH_MS && el.isConnected) void load();
+      }
+    };
+  }
+  var OPERATORS = {
+    GreaterThanThreshold: ">",
+    GreaterThanOrEqualToThreshold: "≥",
+    LessThanThreshold: "<",
+    LessThanOrEqualToThreshold: "≤"
+  };
+  function stateLabel(state2) {
+    const [kind, text] = state2 === "ALARM" ? ["bad", "In alarm"] : state2 === "OK" ? ["ok", "OK"] : ["info", "Insufficient data"];
+    return h("span", { class: `status ${kind}` }, text);
+  }
+  function select2(options, chosen = options[0][0]) {
+    return h("select", { class: "input" }, options.map(([value, label]) => h("option", { value, selected: value === chosen }, label)));
+  }
+  function createAlarm(target, done) {
+    const metric = select2(target.metrics.map((m, i) => [String(i), `${m.label} (${m.stat === "Average" ? "average" : "sum"} per minute)`]));
+    const operator = select2(Object.entries(OPERATORS).map(([k, v]) => [k, v]));
+    const threshold = textInput({ value: "1" });
+    const minutes = textInput({ value: "1" });
+    const name = textInput({ value: `${target.prefix}-${target.metrics[0]?.label.toLowerCase() ?? "alarm"}`, mono: true });
+    metric.addEventListener("change", () => {
+      name.value = `${target.prefix}-${target.metrics[Number(metric.value)].label.toLowerCase().replace(/\s+/g, "-")}`;
+    });
+    const thresholdField = field("Threshold", h("div", { class: "inline" }, operator, threshold));
+    const minutesField = field("For", h("div", { class: "inline" }, minutes, h("span", { class: "muted" }, "minutes in a row")));
+    const open = dialog({
+      title: "Create alarm",
+      body: [
+        field("Metric", metric).el,
+        thresholdField.el,
+        minutesField.el,
+        field("Alarm name", name, { constraint: "Unique in the account. Its actions are kept; with no SNS here yet, nothing is sent." }).el
+      ],
+      action: "Create alarm",
+      confirm: async () => {
+        const line2 = target.metrics[Number(metric.value)];
+        await cloudwatch("PutMetricAlarm", {
+          AlarmName: name.value.trim(),
+          Namespace: line2.namespace,
+          MetricName: line2.metric,
+          Dimensions: dimensionList(line2.dimensions),
+          Statistic: line2.stat,
+          Period: 60,
+          EvaluationPeriods: Number(minutes.value),
+          Threshold: Number(threshold.value),
+          ComparisonOperator: operator.value,
+          TreatMissingData: "notBreaching"
+        });
+        notice(`Created alarm ${name.value.trim()}`);
+        done();
+      }
+    });
+    const check = () => {
+      const t = threshold.value.trim() !== "" && Number.isFinite(Number(threshold.value));
+      const m = /^\d+$/.test(minutes.value.trim()) && Number(minutes.value) >= 1;
+      thresholdField.error(t ? null : "A number.");
+      minutesField.error(m ? null : "A whole number of minutes, 1 or more.");
+      open.enable(t && m && name.value.trim() !== "");
+    };
+    [threshold, minutes, name].forEach((input) => input.addEventListener("input", check));
+  }
+
+  // dynamodb.ts
+  var TABS = [
+    ["overview", "Overview"],
+    ["indexes", "Indexes"],
+    ["monitoring", "Monitoring"],
+    ["items", "Explore items"],
+    ["settings", "Additional settings"]
+  ];
+  var KEY_TYPES = [
+    ["S", "String"],
+    ["N", "Number"],
+    ["B", "Binary"]
+  ];
+  var NAME = /^[A-Za-z0-9_.-]{3,255}$/;
+  var NAME_RULE = "Between 3 and 255 characters: letters, numbers, underscores (_), hyphens (-) and dots (.).";
+  function select3(options, chosen) {
+    return h("select", { class: "input" }, options.map(([value, label]) => h("option", { value, selected: value === chosen }, label)));
+  }
+  function tablePath(name, tab = "overview") {
+    return `#/s/dynamodb/${encodeURIComponent(name)}/${tab}`;
+  }
+  function keyFrom(schema, definitions, role) {
+    const name = schema.find((k) => k.KeyType === role)?.AttributeName;
+    if (!name) return null;
+    return { name, type: definitions.find((d) => d.AttributeName === name)?.AttributeType ?? "S" };
+  }
+  function info(table2) {
+    const defs = table2.AttributeDefinitions ?? [];
+    const indexes = [
+      ...(table2.GlobalSecondaryIndexes ?? []).map((i) => ({ ...i, global: true })),
+      ...(table2.LocalSecondaryIndexes ?? []).map((i) => ({ ...i, global: false }))
+    ];
+    return {
+      name: table2.TableName,
+      hash: keyFrom(table2.KeySchema, defs, "HASH"),
+      range: keyFrom(table2.KeySchema, defs, "RANGE"),
+      indexes: indexes.map((i) => ({
+        name: i.IndexName,
+        global: i.global,
+        hash: keyFrom(i.KeySchema, defs, "HASH"),
+        range: keyFrom(i.KeySchema, defs, "RANGE")
+      }))
+    };
+  }
+  var keyText2 = (k) => k ? `${k.name} (${k.type})` : "-";
+  function tablePage(main, path) {
+    const [encoded, ...rest] = path.split("/");
+    const name = decodeURIComponent(encoded);
+    const tab = rest.join("/") || "overview";
+    main.replaceChildren(crumbs(["DynamoDB", "#/s/dynamodb"], ["Tables", "#/s/dynamodb"], [name, null]), heading(name, "Loading…"));
+    let refresh = null;
+    void (async () => {
+      let described;
+      try {
+        described = (await dynamodb("DescribeTable", { TableName: name })).Table;
+      } catch (e) {
+        main.replaceChildren(
+          crumbs(["DynamoDB", "#/s/dynamodb"], ["Tables", "#/s/dynamodb"], [name, null]),
+          heading(name, ""),
+          container("Not here", {}, empty("This table isn't here", e.message))
+        );
+        return;
+      }
+      const table_ = info(described);
+      if (tab.startsWith("+")) {
+        await editor(main, table_, tab);
+        return;
+      }
+      const remove = () => confirmDanger({
+        title: `Delete table ${name}?`,
+        warning: `The table and its ${Number(described.ItemCount).toLocaleString()} items are deleted. This can't be undone.`,
+        typeName: name,
+        action: "Delete table",
+        run: async () => {
+          await dynamodb("DeleteTable", { TableName: name });
+          notice(`Deleted table ${name}`);
+          location.hash = "#/s/dynamodb";
+        }
+      });
+      const tabs = h(
+        "nav",
+        { class: "tabs" },
+        TABS.map(([id, label]) => h("a", { href: tablePath(name, id), class: id === tab ? "on" : null }, label))
+      );
+      let content;
+      if (tab === "indexes") content = indexesTab(described, table_);
+      else if (tab === "monitoring") {
+        const view = tableMonitoring(name);
+        refresh = view.update;
+        content = view.el;
+      } else if (tab === "items") content = explore(table_);
+      else if (tab === "settings") content = settingsTab(described);
+      else content = overview(described, table_);
+      main.replaceChildren(
+        crumbs(["DynamoDB", "#/s/dynamodb"], ["Tables", "#/s/dynamodb"], [name, null]),
+        heading(
+          h("span", { class: "with-tile" }, serviceTile("dynamodb", 40), name),
+          "Table",
+          iconButton("trash", "Delete", remove, "danger"),
+          tab === "items" ? null : iconButton("search", "Explore table items", () => location.hash = tablePath(name, "items"), "primary")
+        ),
+        tabs,
+        content
+      );
+    })();
+    return () => refresh?.();
+  }
+  function figure(label, value) {
+    return h("div", { class: "figure" }, h("span", null, label), h("strong", null, value));
+  }
+  function overview(t, i) {
+    const onDemand = t.BillingModeSummary?.BillingMode === "PAY_PER_REQUEST";
+    const arn = String(t.TableArn);
+    return container(
+      "General information",
+      {},
+      h(
+        "div",
+        { class: "body" },
+        h(
+          "div",
+          { class: "figures-row" },
+          figure("Items", Number(t.ItemCount).toLocaleString()),
+          figure("Size", bytes(Number(t.TableSizeBytes))),
+          figure("Indexes", String(i.indexes.length))
+        ),
+        h(
+          "dl",
+          { class: "details" },
+          h("dt", null, "Partition key"),
+          h("dd", { class: "mono" }, keyText2(i.hash)),
+          h("dt", null, "Sort key"),
+          h("dd", { class: "mono" }, keyText2(i.range)),
+          h("dt", null, "Status"),
+          h("dd", null, h("span", { class: "status ok" }, "Active")),
+          h("dt", null, "Capacity mode"),
+          h("dd", null, onDemand ? "On-demand" : `Provisioned: ${t.ProvisionedThroughput?.ReadCapacityUnits} read, ${t.ProvisionedThroughput?.WriteCapacityUnits} write units`),
+          h("dt", null, "ARN"),
+          h("dd", { class: "mono" }, arn, button("Copy", (e) => void copy(arn, e.currentTarget), "link")),
+          h("dt", null, "Created"),
+          h("dd", null, new Date(Number(t.CreationDateTime) * 1e3).toLocaleString()),
+          h("dt", null, "Deletion protection"),
+          h("dd", null, t.DeletionProtectionEnabled ? "On" : "Off")
+        )
+      )
+    );
+  }
+  function indexesTab(t, i) {
+    const all = [...(t.GlobalSecondaryIndexes ?? []).map((x) => ({ ...x, global: true })), ...(t.LocalSecondaryIndexes ?? []).map((x) => ({ ...x, global: false }))];
+    const list = table(
+      ["Name", "Type", "Partition key", "Sort key", "Projected attributes", "Items", "Size"],
+      () => all.map((x) => {
+        const found = i.indexes.find((y) => y.name === x.IndexName);
+        const projection = x.Projection?.ProjectionType === "INCLUDE" ? `Keys and ${x.Projection.NonKeyAttributes.join(", ")}` : x.Projection?.ProjectionType === "KEYS_ONLY" ? "Keys only" : "All";
+        return {
+          key: x.IndexName,
+          cells: [x.IndexName, x.global ? "Global" : "Local", keyText2(found?.hash ?? null), keyText2(found?.range ?? null), projection, Number(x.ItemCount ?? 0).toLocaleString(), bytes(Number(x.IndexSizeBytes ?? 0))],
+          mono: [2, 3],
+          open: () => openDrawer(
+            x.IndexName,
+            h("pre", null, JSON.stringify(x, null, 2)),
+            x.global ? h("div", { class: "actions" }, iconButton("trash", "Delete index", () => confirmDanger({
+              title: `Delete index ${x.IndexName}?`,
+              warning: "The table's items stay; only the index goes.",
+              typeName: x.IndexName,
+              action: "Delete index",
+              run: async () => {
+                await dynamodb("UpdateTable", { TableName: t.TableName, GlobalSecondaryIndexUpdates: [{ Delete: { IndexName: x.IndexName } }] });
+                notice(`Deleted index ${x.IndexName}`);
+                location.reload();
+              }
+            }), "danger")) : h("p", { class: "muted" }, "A local index is made with its table and stays as long as it does.")
+          )
+        };
+      }),
+      () => empty("No secondary indexes", "An index lets you query the table by other attributes.")
+    );
+    return container("Indexes", { count: all.length, actions: [iconButton("plus", "Create index", () => newIndex(t))] }, list.el);
+  }
+  function indexForm() {
+    const name = textInput({ mono: true, placeholder: "by-status" });
+    const hash = textInput({ mono: true, placeholder: "status" });
+    const hashType = select3(KEY_TYPES);
+    const range = textInput({ mono: true, placeholder: "optional" });
+    const rangeType = select3(KEY_TYPES);
+    const projection = select3([["ALL", "All attributes"], ["KEYS_ONLY", "Keys only"]]);
+    return {
+      el: h(
+        "div",
+        { class: "index-form" },
+        field("Index name", name, { constraint: NAME_RULE }).el,
+        field("Partition key", h("div", { class: "inline" }, hash, hashType)).el,
+        field("Sort key", h("div", { class: "inline" }, range, rangeType), { optional: true }).el,
+        field("Projected attributes", projection).el
+      ),
+      read() {
+        if (!NAME.test(name.value.trim())) return `Index name: ${NAME_RULE}`;
+        if (!hash.value.trim()) return "An index needs a partition key.";
+        return {
+          name: name.value.trim(),
+          hash: [hash.value.trim(), hashType.value],
+          range: range.value.trim() ? [range.value.trim(), rangeType.value] : null,
+          projection: projection.value
+        };
+      }
+    };
+  }
+  function indexSpec(x) {
+    const keys = [{ AttributeName: x.hash[0], KeyType: "HASH" }, ...x.range ? [{ AttributeName: x.range[0], KeyType: "RANGE" }] : []];
+    return { IndexName: x.name, KeySchema: keys, Projection: { ProjectionType: x.projection } };
+  }
+  function newIndex(t) {
+    const form = indexForm();
+    dialog({
+      title: "Create global index",
+      body: [form.el],
+      action: "Create index",
+      confirm: async () => {
+        const x = form.read();
+        if (typeof x === "string") throw new Error(x);
+        const definitions = [{ AttributeName: x.hash[0], AttributeType: x.hash[1] }, ...x.range ? [{ AttributeName: x.range[0], AttributeType: x.range[1] }] : []];
+        const spec = indexSpec(x);
+        if (t.BillingModeSummary?.BillingMode !== "PAY_PER_REQUEST") spec.ProvisionedThroughput = { ReadCapacityUnits: 5, WriteCapacityUnits: 5 };
+        await dynamodb("UpdateTable", { TableName: t.TableName, AttributeDefinitions: definitions, GlobalSecondaryIndexUpdates: [{ Create: spec }] });
+        notice(`Created index ${x.name}`);
+        location.reload();
+      }
+    });
+  }
+  function tableMonitoring(name) {
+    const resource = { Service: "dynamodb", Resource: name };
+    const ns = "ferrocloud";
+    const line2 = (label, metric, stat, namespace = ns, dimensions = resource) => ({ label, namespace, metric, dimensions, stat });
+    return monitoring(
+      [
+        { title: "Requests", about: "Per minute, all operations", lines: [line2("Requests", "Requests", "Sum")] },
+        { title: "Errors", about: "Per minute: 4xx and 5xx", lines: [line2("Errors", "Errors", "Sum")] },
+        { title: "Latency", about: "Average, milliseconds", lines: [line2("Latency", "Latency", "Average")] },
+        {
+          title: "Reads and writes",
+          about: "Capacity units per minute",
+          lines: [
+            line2("Read", "ConsumedReadCapacityUnits", "Sum", "AWS/DynamoDB", { TableName: name }),
+            line2("Write", "ConsumedWriteCapacityUnits", "Sum", "AWS/DynamoDB", { TableName: name })
+          ]
+        },
+        { title: "Requests by operation", about: "Per minute", split: { namespace: ns, metric: "Requests", dimensions: resource, by: "Operation", stat: "Sum" } },
+        { title: "Conditional checks failed", about: "Per minute", lines: [line2("Failed", "ConditionalCheckFailedRequests", "Sum", "AWS/DynamoDB", { TableName: name })] }
+      ],
+      {
+        prefix: name,
+        metrics: [line2("Errors", "Errors", "Sum"), line2("Requests", "Requests", "Sum"), line2("Latency", "Latency", "Average")],
+        owns: (d) => d.Service === "dynamodb" && d.Resource === name || d.TableName === name
+      }
+    );
+  }
+  function settingsTab(t) {
+    const name = String(t.TableName);
+    const ttl = h("div", { class: "body" }, "Loading…");
+    const tags = h("div", { class: "body" }, "Loading…");
+    const loadTtl = async () => {
+      const answer = await dynamodb("DescribeTimeToLive", { TableName: name });
+      const d = answer.TimeToLiveDescription ?? {};
+      const on = d.TimeToLiveStatus === "ENABLED";
+      ttl.replaceChildren(
+        h("dl", { class: "details" }, h("dt", null, "Status"), h("dd", null, h("span", { class: `status ${on ? "ok" : "info"}` }, on ? "On" : "Off")), on ? [h("dt", null, "Attribute"), h("dd", { class: "mono" }, d.AttributeName)] : null),
+        h("p", { class: "muted" }, "Items whose TTL attribute holds a time in the past (seconds since 1970) are deleted."),
+        on ? button("Turn off", () => void setTtl(false, d.AttributeName)) : button("Turn on", () => {
+          const attribute = textInput({ mono: true, value: "expires" });
+          dialog({ title: "Turn on time to live", body: [field("TTL attribute", attribute, { hint: "A Number attribute holding when the item expires, in seconds since 1970." }).el], action: "Turn on", confirm: () => setTtl(true, attribute.value.trim()) });
+        }, "primary")
+      );
+    };
+    const setTtl = async (on, attribute) => {
+      await dynamodb("UpdateTimeToLive", { TableName: name, TimeToLiveSpecification: { Enabled: on, AttributeName: attribute } });
+      notice(on ? "Time to live is on" : "Time to live is off");
+      await loadTtl();
+    };
+    const loadTags = async () => {
+      const list = (await dynamodb("ListTagsOfResource", { ResourceArn: t.TableArn })).Tags ?? [];
+      const key = textInput({ mono: true, placeholder: "Key" });
+      const value = textInput({ mono: true, placeholder: "Value" });
+      tags.replaceChildren(
+        list.length ? h("table", { class: "attributes" }, h("thead", null, h("tr", null, h("th", null, "Key"), h("th", null, "Value"), h("th"))), h("tbody", null, list.map((tag) => h("tr", null, h("td", { class: "mono" }, tag.Key), h("td", { class: "mono" }, tag.Value), h("td", null, button("Remove", () => void (async () => {
+          await dynamodb("UntagResource", { ResourceArn: t.TableArn, TagKeys: [tag.Key] });
+          await loadTags();
+        })(), "link")))))) : h("p", { class: "muted" }, "No tags."),
+        h("div", { class: "row-actions" }, key, value, button("Add tag", () => void (async () => {
+          if (!key.value.trim()) return;
+          await dynamodb("TagResource", { ResourceArn: t.TableArn, Tags: [{ Key: key.value.trim(), Value: value.value }] });
+          await loadTags();
+        })()))
+      );
+    };
+    void loadTtl().catch((e) => ttl.replaceChildren(String(e.message)));
+    void loadTags().catch((e) => tags.replaceChildren(String(e.message)));
+    return h("div", null, container("Time to live (TTL)", {}, ttl), container("Tags", {}, tags));
+  }
+  function createPage(main) {
+    const name = textInput({ mono: true, placeholder: "orders" });
+    const hash = textInput({ mono: true, placeholder: "customer" });
+    const hashType = select3(KEY_TYPES);
+    const range = textInput({ mono: true, placeholder: "orderedAt" });
+    const rangeType = select3(KEY_TYPES, "N");
+    const nameField = field("Table name", name, { constraint: NAME_RULE });
+    const hashField = field("Partition key", h("div", { class: "inline" }, hash, hashType), { hint: "Part of the primary key: items are found by it.", constraint: "1 to 255 characters, case-sensitive." });
+    const rangeField = field("Sort key", h("div", { class: "inline" }, range, rangeType), { optional: true, hint: "The second part of the key: it orders items with the same partition key, and queries can ask for a range of it." });
+    const settings = radioTiles(
+      "settings",
+      [
+        { value: "default", title: "Default settings", about: "On-demand capacity, no secondary indexes. You can change them later." },
+        { value: "custom", title: "Customize settings", about: "Capacity mode, secondary indexes, time to live and tags." }
+      ],
+      "default"
+    );
+    const capacity = radioTiles(
+      "capacity",
+      [
+        { value: "PAY_PER_REQUEST", title: "On-demand", about: "Pay per request: no capacity to plan." },
+        { value: "PROVISIONED", title: "Provisioned", about: "Read and write units set in advance. Kept, not enforced here." }
+      ],
+      "PAY_PER_REQUEST"
+    );
+    const read2 = textInput({ value: "5" });
+    const write = textInput({ value: "5" });
+    const units = h("div", { class: "inline", hidden: true }, field("Read units", read2).el, field("Write units", write).el);
+    capacity.onChange((v) => units.hidden = v !== "PROVISIONED");
+    const indexes = [];
+    const indexList = h("div", { class: "index-list" });
+    const addIndex = () => {
+      const form = indexForm();
+      const holder = h("div", { class: "index-item" }, form.el, button("Remove", () => {
+        indexes.splice(indexes.indexOf(form), 1);
+        holder.remove();
+      }, "link"));
+      indexes.push(form);
+      indexList.append(holder);
+    };
+    const ttl = textInput({ mono: true, placeholder: "expires" });
+    const tagKey = textInput({ mono: true, placeholder: "Key" });
+    const tagValue = textInput({ mono: true, placeholder: "Value" });
+    const custom = h(
+      "div",
+      { hidden: true },
+      container("Capacity mode", {}, h("div", { class: "body" }, capacity.el, units)),
+      container("Secondary indexes", { info: "Optional" }, h("div", { class: "body" }, h("p", { class: "muted" }, "Query the table by other attributes. A global index has its own partition key."), indexList, iconButton("plus", "Add global index", addIndex))),
+      container("Time to live (TTL)", { info: "Optional" }, h("div", { class: "body" }, field("TTL attribute", ttl, { optional: true, hint: "A Number attribute holding when an item expires, in seconds since 1970. Expired items are deleted." }).el)),
+      container("Tags", { info: "Optional" }, h("div", { class: "body" }, h("div", { class: "inline" }, tagKey, tagValue)))
+    );
+    settings.onChange((v) => custom.hidden = v !== "custom");
+    const command = h("code", { class: "command" });
+    const input = () => {
+      const keys = [{ AttributeName: hash.value.trim(), KeyType: "HASH" }];
+      const defs = /* @__PURE__ */ new Map([[hash.value.trim(), hashType.value]]);
+      if (range.value.trim()) {
+        keys.push({ AttributeName: range.value.trim(), KeyType: "RANGE" });
+        defs.set(range.value.trim(), rangeType.value);
+      }
+      const out = { TableName: name.value.trim(), KeySchema: keys, BillingMode: "PAY_PER_REQUEST" };
+      if (settings.value() === "custom") {
+        out.BillingMode = capacity.value();
+        if (capacity.value() === "PROVISIONED") out.ProvisionedThroughput = { ReadCapacityUnits: Number(read2.value), WriteCapacityUnits: Number(write.value) };
+        const specs = indexes.map((f) => f.read()).filter((x) => typeof x !== "string");
+        if (specs.length) {
+          out.GlobalSecondaryIndexes = specs.map((x) => {
+            defs.set(x.hash[0], x.hash[1]);
+            if (x.range) defs.set(x.range[0], x.range[1]);
+            const spec = indexSpec(x);
+            if (out.ProvisionedThroughput) spec.ProvisionedThroughput = out.ProvisionedThroughput;
+            return spec;
+          });
+        }
+        if (tagKey.value.trim()) out.Tags = [{ Key: tagKey.value.trim(), Value: tagValue.value }];
+      }
+      out.AttributeDefinitions = [...defs].map(([AttributeName, AttributeType]) => ({ AttributeName, AttributeType }));
+      return out;
+    };
+    const problems = () => {
+      const out = [];
+      const n = name.value.trim();
+      nameField.error(n && !NAME.test(n) ? NAME_RULE : null);
+      if (!NAME.test(n)) out.push("name");
+      const keyOk = (k) => k.length >= 1 && k.length <= 255;
+      hashField.error(hash.value && !keyOk(hash.value.trim()) ? "1 to 255 characters." : null);
+      if (!keyOk(hash.value.trim())) out.push("partition key");
+      rangeField.error(range.value.trim() && range.value.trim() === hash.value.trim() ? "The sort key needs a name of its own." : null);
+      if (range.value.trim() && range.value.trim() === hash.value.trim()) out.push("sort key");
+      if (settings.value() === "custom") {
+        for (const f of indexes) if (typeof f.read() === "string") out.push("index");
+        if (capacity.value() === "PROVISIONED" && !(Number(read2.value) >= 1 && Number(write.value) >= 1)) out.push("units");
+      }
+      return out;
+    };
+    const shell = (s2) => /^[A-Za-z0-9_./=:-]+$/.test(s2) ? s2 : `'${s2.replace(/'/g, "'\\''")}'`;
+    const create = button("Create table", () => void submit(), "primary");
+    const check = () => {
+      const bad = problems();
+      create.disabled = bad.length > 0;
+      const i = input();
+      const parts = [
+        "aws dynamodb create-table",
+        `--table-name ${shell(i.TableName || "<name>")}`,
+        `--attribute-definitions ${i.AttributeDefinitions.map((d) => `AttributeName=${d.AttributeName || "<key>"},AttributeType=${d.AttributeType}`).join(" ")}`,
+        `--key-schema ${i.KeySchema.map((k) => `AttributeName=${k.AttributeName || "<key>"},KeyType=${k.KeyType}`).join(" ")}`,
+        i.BillingMode === "PAY_PER_REQUEST" ? "--billing-mode PAY_PER_REQUEST" : `--provisioned-throughput ReadCapacityUnits=${read2.value},WriteCapacityUnits=${write.value}`,
+        i.GlobalSecondaryIndexes ? `--global-secondary-indexes ${shell(JSON.stringify(i.GlobalSecondaryIndexes))}` : ""
+      ].filter(Boolean);
+      command.textContent = parts.join(" ");
+    };
+    const submit = async () => {
+      if (problems().length) return;
+      create.disabled = true;
+      const i = input();
+      try {
+        await dynamodb("CreateTable", i);
+        if (settings.value() === "custom" && ttl.value.trim()) {
+          await dynamodb("UpdateTimeToLive", { TableName: i.TableName, TimeToLiveSpecification: { Enabled: true, AttributeName: ttl.value.trim() } });
+        }
+      } catch (e) {
+        notice(e.message, "bad");
+        create.disabled = false;
+        return;
+      }
+      notice(`Created table ${i.TableName}. It's ready to use.`);
+      location.hash = tablePath(i.TableName);
+    };
+    const page = h("div");
+    page.addEventListener("input", check);
+    page.addEventListener("change", check);
+    page.addEventListener("click", () => setTimeout(check));
+    page.replaceChildren(
+      crumbs(["DynamoDB", "#/s/dynamodb"], ["Tables", "#/s/dynamodb"], ["Create table", null]),
+      heading(h("span", { class: "with-tile" }, serviceTile("dynamodb", 40), "Create table"), "The table lives in the emulator, on this computer, and is ready as soon as it's created."),
+      h(
+        "div",
+        { class: "narrow" },
+        container("Table details", {}, h("div", { class: "body" }, h("p", { class: "muted" }, "A table needs a name and a primary key: a partition key, and a sort key if items share one."), nameField.el, hashField.el, rangeField.el)),
+        container("Table settings", {}, h("div", { class: "body" }, settings.el)),
+        custom,
+        h(
+          "div",
+          { class: "alert info" },
+          h("span", null, "The same table from a terminal: ", command, " ", button("Copy command", (e) => void copy(command.textContent ?? "", e.currentTarget), "link"))
+        ),
+        h("div", { class: "form-actions" }, button("Cancel", () => location.hash = "#/s/dynamodb", "link"), create)
+      )
+    );
+    main.replaceChildren(page);
+    check();
+    name.focus();
+    return null;
+  }
+  var dynamodbBrowser = {
+    noun: "table",
+    open: (item) => location.hash = tablePath(item.cells[0]),
+    page: (main, path) => path === "+create" ? createPage(main) : tablePage(main, path),
+    create: () => location.hash = "#/s/dynamodb/+create"
+  };
 
   // requests.ts
   function statusPill(r) {
@@ -658,10 +1990,10 @@
     return r.operation || `${r.method} ${r.path}`;
   }
   function serviceTitle(name) {
-    return services().find((s) => s.name === name)?.title ?? name;
+    return services().find((s2) => s2.name === name)?.title ?? name;
   }
   var requestsPage = (main) => {
-    const shown = table(
+    const shown2 = table(
       ["Time", "Service", "Operation", "Resource", "Status", "Sent by", "Took"],
       () => state.requests.filter((r) => matches([r.service, r.operation, r.resource, r.status, r.error])).slice().reverse().map((r) => ({
         key: r.id,
@@ -681,8 +2013,8 @@
     );
     const box = container(
       "Requests",
-      { count: state.requests.length, info: "Live", actions: [filterBox(() => shown.update(), "Filter by service, operation, resource, status")] },
-      shown.el
+      { count: state.requests.length, info: "Live", actions: [filterBox(() => shown2.update(), "Filter by service, operation, resource, status")] },
+      shown2.el
     );
     main.replaceChildren(
       crumbs(["Requests", null]),
@@ -692,7 +2024,7 @@
     return () => {
       const count = box.querySelector("h2 .count");
       if (count) count.textContent = ` (${state.requests.length})`;
-      shown.update();
+      shown2.update();
     };
   };
   async function openRequest(r) {
@@ -792,29 +2124,29 @@
           h("dd", null, h0?.region ?? "…")
         )
       ),
-      h("div", { class: "chips" }, ordered(all).map((s) => h("span", { class: "chip ok" }, h("i"), s.title)))
+      h("div", { class: "chips" }, ordered(all).map((s2) => h("span", { class: "chip ok" }, h("i"), s2.title)))
     );
   }
   function figures(all) {
     const out = [];
-    for (const s of ordered(all)) {
-      s.listings.forEach((listing, i) => {
+    for (const s2 of ordered(all)) {
+      s2.listings.forEach((listing, i) => {
         if (i > 0 && !listing.items.length) return;
         out.push({
-          service: s.name,
-          glyph: i === 0 ? look(s.name).icon : "cube",
+          service: s2.name,
+          glyph: i === 0 ? look(s2.name).icon : "cube",
           value: listing.items.length,
-          label: `${s.title} ${listing.title.toLowerCase()}`,
-          href: `#/s/${s.name}`
+          label: `${s2.title} ${listing.title.toLowerCase()}`,
+          href: `#/s/${s2.name}`
         });
       });
-      const items = s.listings[0]?.items ?? [];
-      if (s.name === "s3" && items.length) {
+      const items = s2.listings[0]?.items ?? [];
+      if (s2.name === "s3" && items.length) {
         const objects = items.reduce((n, b) => n + (b.detail.objects ?? 0), 0);
         const size = items.reduce((n, b) => n + (b.detail.size ?? 0), 0);
         out.push({ service: "s3", glyph: "cube", value: objects, label: `Objects · ${bytesShort(size)}`, href: "#/s/s3" });
       }
-      if (s.name === "sqs" && items.length) {
+      if (s2.name === "sqs" && items.length) {
         const waiting = items.reduce((n, q) => n + (q.detail.counts?.visible ?? 0), 0);
         out.push({ service: "sqs", glyph: "messages", value: waiting, label: "Messages waiting", href: "#/s/sqs" });
       }
@@ -863,9 +2195,9 @@
     }
     return { all, bad };
   }
-  function line(values, top, close) {
+  function line(values, top2, close) {
     const step = 640 / (values.length - 1);
-    const y = (v) => 150 - v / top * 130;
+    const y = (v) => 150 - v / top2 * 130;
     const points = values.map((v, i) => `${(i * step).toFixed(1)} ${y(v).toFixed(1)}`);
     const path = `M${points.join(" L")}`;
     return close ? `${path} L640 160 L0 160 Z` : path;
@@ -873,7 +2205,7 @@
   function traffic() {
     const window = state.requests.filter((r) => r.time >= Date.now() - MINUTES * 6e4);
     const { all, bad } = perMinute(window);
-    const top = Math.max(4, ...all);
+    const top2 = Math.max(4, ...all);
     const errors = window.filter((r) => r.status >= 400).length;
     const took = window.map((r) => r.duration_ms).sort((a, b) => a - b);
     const median = took.length ? took[Math.floor(took.length / 2)] : 0;
@@ -889,7 +2221,7 @@
       p.setAttribute("class", cls);
       return p;
     };
-    svg.append(path(line(all, top, true), "area"), path(line(all, top, false), "requests"), path(line(bad, top, false), "errors"));
+    svg.append(path(line(all, top2, true), "area"), path(line(all, top2, false), "requests"), path(line(bad, top2, false), "errors"));
     const kpi = (label, value, cls = "") => h("div", { class: cls }, h("span", null, label), h("strong", null, value));
     return container(
       "API traffic",
@@ -942,7 +2274,7 @@
         "tr",
         { class: r.id > seen ? "new" : null, onclick: () => location.hash = "#/requests" },
         h("td", { class: "mono" }, time(r.time)),
-        h("td", null, h("span", { class: "svc" }, r.service ? serviceTile(r.service, 22) : null, r.service ? services().find((s) => s.name === r.service)?.title ?? r.service : "—")),
+        h("td", null, h("span", { class: "svc" }, r.service ? serviceTile(r.service, 22) : null, r.service ? services().find((s2) => s2.name === r.service)?.title ?? r.service : "—")),
         h("td", null, operation(r)),
         h("td", { class: "link" }, r.resource),
         h("td", null, statusPill(r)),
@@ -977,13 +2309,13 @@
             "section",
             null,
             h("h3", null, category2),
-            list.map((s) => {
-              const held = s.service?.listings.reduce((n, l) => n + l.items.length, 0) ?? 0;
+            list.map((s2) => {
+              const held = s2.service?.listings.reduce((n, l) => n + l.items.length, 0) ?? 0;
               return h(
                 "a",
-                { href: s.planned ? null : `#/s/${s.name}`, class: s.planned ? "soon" : null },
-                serviceTile(s.name, 36),
-                h("span", null, h("b", null, s.title), h("small", null, s.planned ? `${look(s.name).about} · ${s.planned}` : look(s.name).about)),
+                { href: s2.planned ? null : `#/s/${s2.name}`, class: s2.planned ? "soon" : null },
+                serviceTile(s2.name, 36),
+                h("span", null, h("b", null, s2.title), h("small", null, s2.planned ? `${look(s2.name).about} · ${s2.planned}` : look(s2.name).about)),
                 held ? h("span", { class: "badge" }, held) : null
               );
             })
@@ -1051,7 +2383,7 @@
   };
 
   // s3.ts
-  var PAGE = 1e3;
+  var PAGE2 = 1e3;
   function keyPath(key) {
     return key.split("/").map(encodeURIComponent).join("/");
   }
@@ -1071,7 +2403,7 @@
     return response;
   }
   async function listFolder(bucket, prefix, token) {
-    const query = new URLSearchParams({ "list-type": "2", delimiter: "/", prefix, "max-keys": String(PAGE) });
+    const query = new URLSearchParams({ "list-type": "2", delimiter: "/", prefix, "max-keys": String(PAGE2) });
     if (token) query.set("continuation-token", token);
     const response = await s3("GET", `/${encodeURIComponent(bucket)}?${query}`);
     const doc = new DOMParser().parseFromString(await response.text(), "application/xml");
@@ -1164,7 +2496,7 @@
     let next = null;
     let problem = "";
     const status = h("span");
-    const shown = table(
+    const shown2 = table(
       ["Name", "Size", "Last modified"],
       () => [
         ...folders.filter((f) => matches([f])).map((f) => ({
@@ -1199,7 +2531,7 @@
       more.hidden = !next;
       const parts2 = [folders.length && plural(folders.length, "folder"), plural(objects.length, "object")].filter(Boolean);
       status.textContent = problem ? "" : `${parts2.join(" · ")}${next ? " so far" : ""}`;
-      shown.update();
+      shown2.update();
     }
     async function upload(files) {
       for (const [i, file] of files.entries()) {
@@ -1238,9 +2570,9 @@
         "Objects",
         {
           info: "Drop files anywhere to upload",
-          actions: [filterBox(() => shown.update(), "Find objects by prefix"), iconButton("upload", "Upload", () => picker.click(), "primary"), picker]
+          actions: [filterBox(() => shown2.update(), "Find objects by prefix"), iconButton("upload", "Upload", () => picker.click(), "primary"), picker]
         },
-        shown.el,
+        shown2.el,
         more
       )
     );
@@ -1294,26 +2626,26 @@
 
   // service.ts
   var servicePage = (main, name) => {
-    const s = service(name);
-    if (!s) {
+    const s2 = service(name);
+    if (!s2) {
       main.replaceChildren(heading(name, state.inventory ? "No such service here." : "Loading…"));
       return null;
     }
     const browser = BROWSERS[name];
-    const title = h("span", { class: "with-tile" }, serviceTile(name, 40), s.title);
-    if (s.error) {
-      main.replaceChildren(heading(title, h("span", { class: "bad" }, s.error)));
+    const title = h("span", { class: "with-tile" }, serviceTile(name, 40), s2.title);
+    if (s2.error) {
+      main.replaceChildren(heading(title, h("span", { class: "bad" }, s2.error)));
       return null;
     }
-    if (!s.listings.length) {
+    if (!s2.listings.length) {
       main.replaceChildren(
-        crumbs([s.title, null]),
+        crumbs([s2.title, null]),
         heading(title, look(name).about),
         container(
           "Nothing to list",
           {},
           empty(
-            `${s.title} keeps nothing`,
+            `${s2.title} keeps nothing`,
             "Each request is answered on its own. Tools call it behind the scenes; try it yourself:",
             name === "sts" ? "aws sts get-caller-identity" : `aws ${name} help`
           )
@@ -1322,10 +2654,10 @@
       return null;
     }
     const listing = () => {
-      const current2 = service(name) ?? s;
+      const current2 = service(name) ?? s2;
       return current2.listings[Math.min(state.tab[name] ?? 0, current2.listings.length - 1)];
     };
-    const shown = table(
+    const shown2 = table(
       listing().columns,
       () => filtered(listing().items).map((item) => ({
         key: item.cells[0],
@@ -1337,19 +2669,19 @@
     );
     const create = browser?.create ? iconButton("plus", `Create ${browser.noun ?? "one"}`, () => browser.create?.(), "primary") : null;
     main.replaceChildren(
-      crumbs([s.title, `#/s/${name}`], [listing().title, null]),
+      crumbs([s2.title, `#/s/${name}`], [listing().title, null]),
       heading(title, look(name).about),
       container(
         listing().title,
-        { count: listing().items.length, actions: [filterBox(() => shown.update()), create] },
-        shown.el
+        { count: listing().items.length, actions: [filterBox(() => shown2.update()), create] },
+        shown2.el
       )
     );
     return () => {
       if (!service(name)) return;
       const header = main.querySelector(".container h2 .count");
       if (header) header.textContent = ` (${listing().items.length})`;
-      shown.update();
+      shown2.update();
     };
   };
 
@@ -1373,8 +2705,8 @@
   function counts(name) {
     return JSON.stringify(queueItem(name)?.detail.counts ?? null);
   }
-  function stateLabel(s) {
-    return h("span", { class: `status ${s === "available" ? "ok" : s === "in flight" ? "warn" : "info"}` }, s);
+  function stateLabel2(s2) {
+    return h("span", { class: `status ${s2 === "available" ? "ok" : s2 === "in flight" ? "warn" : "info"}` }, s2);
   }
   function openMessage(m) {
     let body = m.body;
@@ -1385,7 +2717,7 @@
     const attributes = Object.entries(m.attributes ?? {});
     openDrawer(
       "Message",
-      stateLabel(m.state),
+      stateLabel2(m.state),
       h(
         "dl",
         null,
@@ -1405,7 +2737,7 @@
       ] : null
     );
   }
-  function figure(label, value, tone = "") {
+  function figure2(label, value, tone = "") {
     return h("div", { class: `figure ${tone}` }, h("span", null, label), h("strong", null, value));
   }
   function queuePage(main, path) {
@@ -1428,9 +2760,9 @@
         h(
           "div",
           { class: "figures-row" },
-          figure("Available", String(d.counts?.visible ?? 0), "ok"),
-          figure("In flight", String(d.counts?.in_flight ?? 0), "warn"),
-          figure("Delayed", String(d.counts?.delayed ?? 0), "info")
+          figure2("Available", String(d.counts?.visible ?? 0), "ok"),
+          figure2("In flight", String(d.counts?.in_flight ?? 0), "warn"),
+          figure2("Delayed", String(d.counts?.delayed ?? 0), "info")
         ),
         h(
           "dl",
@@ -1456,7 +2788,7 @@
       ["Sent", "Body", "Group", "Received", "State"],
       () => messages.map((m) => ({
         key: m.id,
-        cells: [time(Date.parse(m.sent)), m.body.length > 80 ? `${m.body.slice(0, 80)}…` : m.body, m.group ?? "", String(m.receives), stateLabel(m.state)],
+        cells: [time(Date.parse(m.sent)), m.body.length > 80 ? `${m.body.slice(0, 80)}…` : m.body, m.group ?? "", String(m.receives), stateLabel2(m.state)],
         mono: [0, 1],
         open: () => openMessage(m)
       })),
@@ -1622,6 +2954,7 @@
   var KEEP = 1e3;
   BROWSERS.s3 = s3Browser;
   BROWSERS.sqs = sqsBrowser;
+  BROWSERS.dynamodb = dynamodbBrowser;
   var PAGES = {
     home,
     service: servicePage,

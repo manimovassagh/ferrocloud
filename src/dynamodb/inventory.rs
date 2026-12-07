@@ -39,11 +39,13 @@ pub fn inventory(store: &Store) -> Result<Vec<Listing>, String> {
         items.push(Item {
             cells: vec![
                 name.clone(),
+                "Active".to_owned(),
                 key(&schema.hash),
                 schema.range.as_ref().map(key).unwrap_or_else(|| "-".into()),
+                schema.indexes.len().to_string(),
                 count.to_string(),
-                size.to_string(),
-                clock::iso8601_millis(created),
+                readable_size(size),
+                capacity_mode(&schema.details),
             ],
             detail: json!({
                 "name": name,
@@ -63,14 +65,42 @@ pub fn inventory(store: &Store) -> Result<Vec<Listing>, String> {
         title: "Tables",
         columns: &[
             "Name",
+            "Status",
             "Partition key",
             "Sort key",
+            "Indexes",
             "Items",
-            "Size (bytes)",
-            "Created",
+            "Size",
+            "Capacity mode",
         ],
         items,
     }])
+}
+
+/// `2.4 KB`, as the console shows sizes.
+fn readable_size(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
+/// `On-demand`, or `Provisioned (5/5)` with its read and write units.
+fn capacity_mode(details: &Value) -> String {
+    if details["billing"].as_str() == Some("PAY_PER_REQUEST") {
+        "On-demand".to_owned()
+    } else {
+        let units = |k: &str| details[k].as_i64().unwrap_or(0);
+        format!("Provisioned ({}/{})", units("read"), units("write"))
+    }
 }
 
 /// `<table>/items`: the table's first items, in key order.
