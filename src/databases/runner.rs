@@ -28,6 +28,8 @@ pub const KIND_LABEL: &str = "ferrocloud.kind";
 const ROUND: Duration = Duration::from_secs(5);
 /// How often it looks at the running ones and clears away what's left.
 const CHECK_MS: u64 = 30_000;
+/// How often a running server is measured (and checked), in milliseconds.
+const MEASURE_MS: u64 = 10_000;
 
 pub struct Runner {
     pub engine: Engine,
@@ -113,8 +115,11 @@ impl Runner {
 
     /// Starts a step for each that needs one and has none going.
     fn round(self: &Arc<Self>, store: &Arc<Store>, check: bool) {
+        let now = crate::clock::now_millis();
         for db in records::databases(store).unwrap_or_default() {
-            if steps::moving(&db.status) || (check && db.status == AVAILABLE) {
+            let measured = db.stats["at"].as_u64().unwrap_or_default();
+            let due = check || now.saturating_sub(measured) >= MEASURE_MS;
+            if steps::moving(&db.status) || (due && db.status == AVAILABLE) {
                 let (runner, store) = (self.clone(), store.clone());
                 self.spawn(format!("db:{}", db.id), async move {
                     steps::database(&runner, &store, &db.id).await;

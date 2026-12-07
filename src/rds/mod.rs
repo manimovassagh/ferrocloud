@@ -16,6 +16,7 @@
 //! - `groups.rs`: subnet groups and parameter groups, kept.
 //! - `tags.rs`: tags on any of them.
 //! - `versions.rs`: `DescribeDBEngineVersions`.
+//! - `logs.rs`: the server's log, read from its container.
 //! - `checks.rs`: what names, users and passwords may be.
 //! - `xml.rs`: how they're written in replies.
 //! - `records.rs`: groups and tags, in SQLite.
@@ -25,6 +26,7 @@ mod checks;
 mod groups;
 mod instances;
 mod inventory;
+mod logs;
 mod records;
 mod snapshots;
 mod tags;
@@ -179,10 +181,12 @@ const OPERATIONS: &[&str] = &[
     "DescribeDBEngineVersions",
     "DescribeDBInstanceAutomatedBackups",
     "DescribeDBInstances",
+    "DescribeDBLogFiles",
     "DescribeDBParameterGroups",
     "DescribeDBParameters",
     "DescribeDBSnapshots",
     "DescribeDBSubnetGroups",
+    "DownloadDBLogFilePortion",
     "ListTagsForResource",
     "ModifyDBInstance",
     "ModifyDBParameterGroup",
@@ -223,6 +227,8 @@ async fn run(action: &str, ctx: &Ctx<'_>) -> Result<Option<String>, Fault> {
         "RemoveTagsFromResource" => return tags::remove(ctx).map(|()| None),
         "ListTagsForResource" => tags::list(ctx)?,
         "DescribeDBEngineVersions" => versions::describe(ctx)?,
+        "DescribeDBLogFiles" => logs::describe(ctx).await?,
+        "DownloadDBLogFilePortion" => logs::download(ctx).await?,
         other => {
             return Err(Fault::bad_request(
                 "InvalidAction",

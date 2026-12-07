@@ -74,7 +74,7 @@ Options: `--port` (default 4566), `--host`, `--data <dir>`, `--ephemeral`
 | Secrets Manager | Secrets with string or binary values, versions with `AWSCURRENT`, `AWSPREVIOUS` and your own stages, by name or ARN; delete with a recovery window or at once, and restore; filters, tags, batch get, random passwords. Resource policies and KMS keys are kept |
 | SSM Parameter Store | `String`, `StringList` and `SecureString` parameters; versions, history, labels and selectors (`name:3`, `name:label`); paths, recursive and paged; filters, tags. A `SecureString` read without `--with-decryption` comes back unreadable, as on AWS |
 | DynamoDB | Tables with partition and sort keys; conditions, update expressions, projections; queries and scans with filters and paging; global and local secondary indexes; batches; transactions that happen whole or not at all; TTL; tags. Numbers are exact decimals, as on AWS |
-| RDS | Real database servers: PostgreSQL (13 to 18), MySQL (8.0, 8.4) and MariaDB (10.6 to 11.8), each in its own container, that your app and `psql` or `mysql` sign in to with the master user and password. Create, describe, modify (password, port, settings kept), stop, start, reboot, delete (with a final snapshot or deletion protection); snapshots that copy the data, and restoring from them; the master password kept in Secrets Manager when asked (`--manage-master-user-password`); subnet and parameter groups, tags, `DescribeDBEngineVersions`. The statuses SDK waiters poll for, in AWS's order. Metrics in `AWS/RDS` (CPU, memory, connections, network, size), measured from the server. Needs a container engine (below) |
+| RDS | Real database servers: PostgreSQL (13 to 18), MySQL (8.0, 8.4) and MariaDB (10.6 to 11.8), each in its own container, that your app and `psql` or `mysql` sign in to with the master user and password. Create, describe, modify (password, port, settings kept), stop, start, reboot, delete (with a final snapshot or deletion protection); snapshots that copy the data, and restoring from them; the server's log; the master password kept in Secrets Manager when asked (`--manage-master-user-password`); subnet and parameter groups, tags, `DescribeDBEngineVersions`. The statuses SDK waiters poll for, in AWS's order. Metrics in `AWS/RDS` (CPU, memory, connections, network, size), measured from the server. Needs a container engine (below) |
 | CloudWatch | Custom metrics (`PutMetricData` with values, value lists or statistic sets), `GetMetricStatistics` and `GetMetricData` with percentiles and metric math (`+ - * /`, `SUM`, `AVG`, `MIN`, `MAX`, `ABS`, `METRICS()`); `ListMetrics`; alarms that are really evaluated against the data (OK, ALARM, INSUFFICIENT_DATA; datapoints to alarm, missing data), with history and tags; dashboards. ferrocloud publishes metrics of its own: requests, errors and latency for every service and operation, per resource (a bucket, a queue, a table: dimension `Resource`), and `AWS/S3`, `AWS/SQS`, `AWS/DynamoDB` and `AWS/RDS` metrics. Kept for 15 days |
 
 IAM keeps what you create and gives it back; it doesn't enforce it. Every
@@ -162,6 +162,32 @@ CloudWatch has its own pages too, with their own side navigation:
 ![An alarm](docs/console-cloudwatch-alarms.png)
 
 ![A dashboard](docs/console-cloudwatch-dashboard.png)
+
+RDS's pages, with their own side navigation, show the real servers:
+
+- **Databases**: each one's status, engine, endpoint, connections and
+  CPU, live; Actions to connect, stop or start, reboot, take a
+  snapshot, modify (password, port, class, deletion protection), copy
+  the endpoint or delete (with a final snapshot).
+- **Create database**: PostgreSQL, MySQL or MariaDB and the major
+  version, the master user and a password typed or kept in Secrets
+  Manager, the port, and the matching `aws rds create-db-instance`
+  command.
+- **A database's page**: CPU, connections, memory and data size now,
+  and tabs: Connectivity (from this computer and from containers, and
+  code to connect with psql or mysql, a URL, Node, Python or Java),
+  Monitoring (`AWS/RDS` graphs and alarms), Logs (the server's own log,
+  errors only, download), Configuration, Snapshots and Tags.
+- **Snapshots** (restore to a new database, delete), and subnet and
+  parameter groups.
+
+![RDS's databases](docs/console-rds-databases.png)
+
+![A database's Connectivity tab](docs/console-rds-database.png)
+
+![A database's Monitoring tab](docs/console-rds-monitoring.png)
+
+![A database's server log](docs/console-rds-logs.png)
 
 ## Its own API
 

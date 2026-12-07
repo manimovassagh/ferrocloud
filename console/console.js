@@ -14,10 +14,10 @@
     return el;
   }
   function append(el, children) {
-    for (const child of children) {
-      if (child == null || child === false) continue;
-      if (Array.isArray(child)) append(el, child);
-      else el.append(child instanceof Node ? child : document.createTextNode(String(child)));
+    for (const child2 of children) {
+      if (child2 == null || child2 === false) continue;
+      if (Array.isArray(child2)) append(el, child2);
+      else el.append(child2 instanceof Node ? child2 : document.createTextNode(String(child2)));
     }
   }
   function fill(el, ...children) {
@@ -153,6 +153,7 @@
     s3: { category: "Storage", icon: "bucket", about: "Buckets and objects" },
     sqs: { category: "Application integration", icon: "queue", about: "Message queues" },
     sns: { title: "SNS", category: "Application integration", icon: "bell", about: "Topics and subscriptions", planned: "coming next" },
+    rds: { title: "RDS", category: "Databases", icon: "database", about: "PostgreSQL, MySQL and MariaDB servers" },
     dynamodb: { title: "DynamoDB", category: "Databases", icon: "table", about: "Tables of items" },
     lambda: { title: "Lambda", category: "Compute", icon: "bolt", about: "Functions", planned: "planned" },
     cloudwatch: { title: "CloudWatch", category: "Management", icon: "chart", about: "Metrics, alarms and dashboards" },
@@ -161,7 +162,7 @@
     iam: { category: "Security and identity", icon: "key", about: "Roles, users and policies" },
     sts: { category: "Security and identity", icon: "badge", about: "Temporary credentials, used by tools" }
   };
-  var PINNED = ["s3", "sqs", "dynamodb", "cloudwatch", "iam"];
+  var PINNED = ["s3", "sqs", "dynamodb", "rds", "cloudwatch", "iam"];
   function look(name) {
     return CATALOG[name] || { category: "Other services", icon: "cube", about: "" };
   }
@@ -173,6 +174,10 @@
     queue: "M3 7h12M3 12h12M3 17h8m6-10 4 5-4 5",
     bell: "M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0",
     table: "M4 5h16v14H4zM4 10h16M4 15h16M10 5v14",
+    database: "M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3zm0 0v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3",
+    camera: "M4 8h3l2-3h6l2 3h3v11H4zm8 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
+    stop: "M7 7h10v10H7z",
+    play: "M8 5v14l11-7z",
     bolt: "M13 3 5 14h6l-1 7 8-11h-6z",
     key: "M8 16a4 4 0 1 1 3.9-5H21v3h-2v2h-3v-2h-4.1A4 4 0 0 1 8 16zm0-4h.01",
     badge: "M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6zm-3 9 2 2 4-4",
@@ -469,6 +474,27 @@
   function iconButton(glyph, label, onclick, kind = "") {
     return button([icon(glyph, 16), label], onclick, kind);
   }
+  function actionsMenu(label, choices, kind = "") {
+    const menu = h("div", { class: "dropdown", hidden: true, role: "menu" });
+    const close = () => {
+      menu.hidden = true;
+      removeEventListener("click", close);
+    };
+    const toggle = button([label, h("span", { class: "caret" }, "▾")], (e) => {
+      e.stopPropagation();
+      if (!menu.hidden) return close();
+      fill(
+        menu,
+        choices().map((c) => [
+          c.line ? h("hr") : null,
+          h("button", { class: c.danger ? "danger" : null, disabled: c.disabled, role: "menuitem", onclick: () => (close(), c.run()) }, c.label)
+        ])
+      );
+      menu.hidden = false;
+      addEventListener("click", close);
+    }, kind);
+    return h("span", { class: "dropdown-holder" }, toggle, menu);
+  }
   function notice(text, kind = "ok") {
     const note = h(
       "div",
@@ -548,7 +574,7 @@
             },
             pick,
             row.cells.map(
-              (cell, i) => h("td", { class: row.mono?.includes(i) ? "mono" : null, title: typeof cell === "string" ? cell : null }, cell)
+              (cell2, i) => h("td", { class: row.mono?.includes(i) ? "mono" : null, title: typeof cell2 === "string" ? cell2 : null }, cell2)
             )
           );
           return tr;
@@ -569,8 +595,8 @@
   function empty(title, line2, command) {
     return h("div", { class: "empty" }, h("strong", null, title), line2 ? h("p", null, line2) : null, command ? h("code", null, command) : null);
   }
-  function filtered(items) {
-    return items.filter((item) => matches(item.cells));
+  function filtered(items2) {
+    return items2.filter((item) => matches(item.cells));
   }
 
   // aws.ts
@@ -585,10 +611,36 @@
     return answer;
   }
   var dynamodb = (operation2, input) => call("DynamoDB_20120810", operation2, input);
+  async function query(service2, version, action, params = {}) {
+    const form = new URLSearchParams({ Action: action, Version: version });
+    for (const [key, value] of Object.entries(params)) if (value !== void 0 && value !== "") form.set(key, String(value));
+    const region = state.health?.region ?? "us-east-1";
+    const response = await fetch("/", {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded; charset=utf-8",
+        authorization: `AWS4-HMAC-SHA256 Credential=console/20200101/${region}/${service2}/aws4_request, SignedHeaders=host, Signature=console`
+      },
+      body: form
+    });
+    const doc = new DOMParser().parseFromString(await response.text(), "application/xml");
+    if (!response.ok) throw new Error(doc.getElementsByTagName("Message")[0]?.textContent ?? `${action}: ${response.status}`);
+    return doc.getElementsByTagName(`${action}Result`)[0] ?? doc.documentElement;
+  }
+  function child(el, name) {
+    return el ? [...el.children].find((c) => c.localName === name) : void 0;
+  }
+  function field(el, name) {
+    return child(el, name)?.textContent ?? "";
+  }
+  function items(el, list2) {
+    return [...child(el, list2)?.children ?? []];
+  }
+  var rds = (action, params = {}) => query("rds", "2014-10-31", action, params);
   var cloudwatch = (operation2, input) => call("GraniteServiceVersion20100801", operation2, input);
 
   // form.ts
-  function field(label, control, options = {}) {
+  function field2(label, control, options = {}) {
     const error = h("div", { class: "field-error", hidden: true });
     const el = h(
       "div",
@@ -706,7 +758,7 @@
     let typed2 = null;
     if (options.typeName) {
       typed2 = textInput({ placeholder: options.typeName, mono: true });
-      body.push(field(`To confirm, type "${options.typeName}" in the field.`, typed2).el);
+      body.push(field2(`To confirm, type "${options.typeName}" in the field.`, typed2).el);
     }
     const open = dialog({ title: options.title, body, action: options.action, danger: true, confirm: options.run });
     if (typed2) {
@@ -748,6 +800,12 @@
   function number(v) {
     return Math.abs(v) >= 100 || Number.isInteger(v) ? Math.round(v).toLocaleString() : v.toFixed(2);
   }
+  function short(v) {
+    for (const [size, unit] of [[1e12, "T"], [1e9, "G"], [1e6, "M"], [1e3, "k"]]) {
+      if (Math.abs(v) >= size) return `${+(v / size).toFixed(1)}${unit}`;
+    }
+    return number(v);
+  }
   var SVG = "http://www.w3.org/2000/svg";
   function s(tag, attributes) {
     const el = document.createElementNS(SVG, tag);
@@ -767,7 +825,7 @@
       const v = max - i * max / 3;
       svg.append(s("line", { x1: left, x2: w, y1: y(v), y2: y(v), class: "rule" }));
       const label = s("text", { x: left - 6, y: y(v) + 3, "text-anchor": "end", class: "tick" });
-      label.textContent = number(v);
+      label.textContent = short(v);
       svg.append(label);
     }
     for (let i = 0; i < 5 && times.length > 1; i++) {
@@ -862,13 +920,13 @@
   }
   function periods(span, period) {
     const end = Math.ceil(Date.now() / 1e3 / period) * period;
-    const start3 = end - span;
+    const start4 = end - span;
     const times = [];
-    for (let t = start3; t < end; t += period) times.push(t);
-    return { start: start3, end, times };
+    for (let t = start4; t < end; t += period) times.push(t);
+    return { start: start4, end, times };
   }
   async function readLines(lines, span, period) {
-    const { start: start3, end, times } = periods(span, period);
+    const { start: start4, end, times } = periods(span, period);
     const results = lines.map(() => /* @__PURE__ */ new Map());
     for (let from = 0; from < lines.length; from += 500) {
       const chunk = lines.slice(from, from + 500);
@@ -881,7 +939,7 @@
             Stat: line2.stat
           }
         })),
-        StartTime: start3,
+        StartTime: start4,
         EndTime: end,
         ScanBy: "TimestampAscending"
       });
@@ -903,8 +961,8 @@
     const drawn = all.map((lines) => lines.map((line2, l) => ({ label: line2.label, color: COLORS[l % COLORS.length], values: values[next++] })));
     return { times, drawn };
   }
-  function rangePicker(onChange, start3 = 1) {
-    let range = start3;
+  function rangePicker(onChange, start4 = 1) {
+    let range = start4;
     const choices = RANGES.map(
       ([label], i) => h(
         "button",
@@ -974,15 +1032,15 @@
       name.value = `${target.prefix}-${slug(target.metrics[Number(metric.value)].label)}`;
     });
     const period = existing ? Number(existing.Period) : 60;
-    const thresholdField = field("Threshold", h("div", { class: "inline" }, operator, threshold));
-    const minutesField = field("For", h("div", { class: "inline" }, minutes, h("span", { class: "muted" }, period === 60 ? "minutes in a row" : `periods of ${period / 60} minutes in a row`)));
+    const thresholdField = field2("Threshold", h("div", { class: "inline" }, operator, threshold));
+    const minutesField = field2("For", h("div", { class: "inline" }, minutes, h("span", { class: "muted" }, period === 60 ? "minutes in a row" : `periods of ${period / 60} minutes in a row`)));
     const open = dialog({
       title: existing ? `Edit alarm ${existing.AlarmName}` : "Create alarm",
       body: [
-        field("Metric", metric).el,
+        field2("Metric", metric).el,
         thresholdField.el,
         minutesField.el,
-        field("Alarm name", name, { constraint: "Unique in the account. Its actions are kept; with no SNS here yet, nothing is sent." }).el
+        field2("Alarm name", name, { constraint: "Unique in the account. Its actions are kept; with no SNS here yet, nothing is sent." }).el
       ],
       action: existing ? "Save" : "Create alarm",
       confirm: async () => {
@@ -1029,7 +1087,7 @@
     const reason = textInput({ value: "Set from the console" });
     dialog({
       title: `Set the state of ${a.AlarmName}`,
-      body: [field("State", state2, { hint: "Kept until the alarm is next worked out against its data, as SetAlarmState does." }).el, field("Reason", reason).el],
+      body: [field2("State", state2, { hint: "Kept until the alarm is next worked out against its data, as SetAlarmState does." }).el, field2("Reason", reason).el],
       action: "Set state",
       confirm: async () => {
         await cloudwatch("SetAlarmState", { AlarmName: a.AlarmName, StateValue: state2.value, StateReason: reason.value || "Set from the console" });
@@ -1063,7 +1121,7 @@
         label
       )
     );
-    const remove = iconButton("trash", "Delete", () => {
+    const remove2 = iconButton("trash", "Delete", () => {
       const names = list2.selected().map(String);
       confirmDanger({
         title: names.length === 1 ? `Delete alarm ${names[0]}?` : `Delete ${names.length} alarms?`,
@@ -1078,7 +1136,7 @@
         }
       });
     });
-    remove.disabled = true;
+    remove2.disabled = true;
     const list2 = table(
       ["Name", "State", "Metric", "Condition", "Last change"],
       () => alarms.filter((a) => !shown2 || a.StateValue === shown2).map((a) => ({
@@ -1101,7 +1159,7 @@
       {
         select: true,
         onSelect: (keys) => {
-          remove.disabled = !keys.length;
+          remove2.disabled = !keys.length;
         }
       }
     );
@@ -1128,7 +1186,7 @@
         span > 86400,
         { threshold: Number(a.Threshold), width: 560 }
       ) : empty("Couldn't read the metric");
-      const items = past.AlarmHistoryItems ?? [];
+      const items2 = past.AlarmHistoryItems ?? [];
       below.replaceChildren(
         container(
           chosen,
@@ -1146,13 +1204,13 @@
               "div",
               null,
               h("h3", { class: "sub" }, "History"),
-              items.length ? h(
+              items2.length ? h(
                 "table",
                 { class: "attributes" },
                 h(
                   "tbody",
                   null,
-                  items.map(
+                  items2.map(
                     (i) => h("tr", null, h("td", { class: "mono" }, new Date(Number(i.Timestamp) * 1e3).toLocaleTimeString()), h("td", null, i.HistoryItemType), h("td", null, i.HistorySummary))
                   )
                 )
@@ -1178,7 +1236,7 @@
       {
         actions: [
           h("div", { class: "segmented", role: "group", "aria-label": "State" }, filters),
-          remove,
+          remove2,
           iconButton("plus", "Create alarm", () => {
             location.hash = "#/s/cloudwatch/metrics";
             notice("Choose the metric to watch, then Create alarm");
@@ -1476,13 +1534,13 @@
       }
       const which = h("select", { class: "input" }, names.map((n) => h("option", { value: n }, n)), h("option", { value: "" }, "A new dashboard…"));
       const fresh = textInput({ value: names.length ? "" : "my-dashboard", mono: true });
-      const freshField = field("New dashboard's name", fresh);
+      const freshField = field2("New dashboard's name", fresh);
       freshField.el.hidden = names.length > 0;
       which.addEventListener("change", () => freshField.el.hidden = which.value !== "");
       const title = textInput({ value: shown2.length === 1 ? shown2[0].label : `${shown2[0].metric} and ${shown2.length - 1} more` });
       dialog({
         title: "Add to dashboard",
-        body: [field("Dashboard", which).el, freshField.el, field("Graph's title", title).el],
+        body: [field2("Dashboard", which).el, freshField.el, field2("Graph's title", title).el],
         action: "Add",
         confirm: async () => {
           const name = which.value || fresh.value.trim();
@@ -1542,6 +1600,7 @@
     if (svc === "dynamodb") return `#/s/dynamodb/${r}/monitoring`;
     if (svc === "s3") return `#/s/s3/${r}/`;
     if (svc === "sqs") return `#/s/sqs/${r}`;
+    if (svc === "rds") return `#/s/rds/databases/${r}/monitoring`;
     return null;
   }
   var own = (metric, dimensions, stat) => ({ label: metric, namespace: "ferrocloud", metric, dimensions, stat });
@@ -1850,8 +1909,8 @@
       filterRows.append(f.el);
     };
     const shape = () => {
-      const query = mode.value() === 1;
-      queryFields.hidden = !query;
+      const query2 = mode.value() === 1;
+      queryFields.hidden = !query2;
       const k = keys();
       hashLabel.textContent = `${k.hash.name} (Partition key)`;
       rangeLabel.replaceChildren(k.range ? `${k.range.name} (Sort key)` : "No sort key", k.range ? h("span", { class: "optional" }, " - optional") : "");
@@ -1863,7 +1922,7 @@
     let found = [];
     let next = null;
     let read2 = 0;
-    const summary = h("div", { class: "alert info", hidden: true });
+    const summary2 = h("div", { class: "alert info", hidden: true });
     const columns = () => {
       const first = [info2.hash.name, ...info2.range ? [info2.range.name] : []];
       const others = /* @__PURE__ */ new Set();
@@ -1953,8 +2012,8 @@
         return;
       }
       more.hidden = !next;
-      summary.hidden = false;
-      summary.textContent = `Completed. Items returned: ${found.length} · Items read: ${read2}${next ? " · More to load" : ""}`;
+      summary2.hidden = false;
+      summary2.textContent = `Completed. Items returned: ${found.length} · Items read: ${read2}${next ? " · More to load" : ""}`;
       list2.update();
       const count = results.querySelector("h2 .count");
       if (count) count.textContent = ` (${found.length}${next ? "+" : ""})`;
@@ -1975,19 +2034,19 @@
         h("pre", null, text)
       );
     }
-    function removeItems(items) {
+    function removeItems(items2) {
       confirmDanger({
-        title: items.length === 1 ? "Delete this item?" : `Delete ${items.length} items?`,
+        title: items2.length === 1 ? "Delete this item?" : `Delete ${items2.length} items?`,
         warning: "Deleted items can't be brought back.",
-        typeName: items.length > 1 ? "delete" : void 0,
+        typeName: items2.length > 1 ? "delete" : void 0,
         action: "Delete",
         run: async () => {
-          for (let i = 0; i < items.length; i += 25) {
-            const requests = items.slice(i, i + 25).map((item) => ({ DeleteRequest: { Key: keyOf(info2, item) } }));
+          for (let i = 0; i < items2.length; i += 25) {
+            const requests = items2.slice(i, i + 25).map((item) => ({ DeleteRequest: { Key: keyOf(info2, item) } }));
             await dynamodb("BatchWriteItem", { RequestItems: { [info2.name]: requests } });
           }
           closeDrawer();
-          notice(items.length === 1 ? "Deleted the item" : `Deleted ${items.length} items`);
+          notice(items2.length === 1 ? "Deleted the item" : `Deleted ${items2.length} items`);
           void run();
         }
       });
@@ -2022,7 +2081,7 @@
           "div",
           { class: "body" },
           problem,
-          h("div", { class: "two" }, field("Table or index", source).el, h("div")),
+          h("div", { class: "two" }, field2("Table or index", source).el, h("div")),
           queryFields,
           h("h3", { class: "sub" }, "Filters ", h("span", { class: "optional" }, "- optional")),
           filterRows,
@@ -2041,17 +2100,17 @@
           )
         )
       ),
-      summary,
+      summary2,
       results
     );
   }
   async function editor(main, info2, what) {
     const [kind, keyJson] = [what.split("/")[0], decodeURIComponent(what.split("/").slice(1).join("/"))];
     const editing = kind === "+edit";
-    let start3 = {};
+    let start4 = {};
     if (keyJson) {
       try {
-        start3 = (await dynamodb("GetItem", { TableName: info2.name, Key: JSON.parse(keyJson) })).Item ?? {};
+        start4 = (await dynamodb("GetItem", { TableName: info2.name, Key: JSON.parse(keyJson) })).Item ?? {};
       } catch (e) {
         notice(e.message, "bad");
       }
@@ -2090,8 +2149,8 @@
       rows.push(row);
       body.append(row.el);
     };
-    for (const k of keyNames) addRow(k.name, start3[k.name] ?? null, k);
-    for (const [name, value] of Object.entries(start3)) if (!keyNames.some((k) => k.name === name)) addRow(name, value, null);
+    for (const k of keyNames) addRow(k.name, start4[k.name] ?? null, k);
+    for (const [name, value] of Object.entries(start4)) if (!keyNames.some((k) => k.name === name)) addRow(name, value, null);
     const fromForm = () => {
       const item = {};
       let ok = true;
@@ -2179,7 +2238,7 @@
 
   // monitoring.ts
   var FRESH_MS = 15e3;
-  function monitoring(graphs, alarms) {
+  function monitoring(graphs, alarms, note = "Every request is counted as it happens. Point at a graph to read its values.") {
     let loaded = 0;
     const grid = h("div", { class: "graphs" });
     const picker = rangePicker(() => void load());
@@ -2259,7 +2318,7 @@
           info: "From CloudWatch",
           actions: [picker.el, iconButton("refresh", "Refresh", () => void load())]
         },
-        h("div", { class: "body" }, h("p", { class: "muted graph-note" }, "Every request is counted as it happens. Point at a graph to read its values."), grid)
+        h("div", { class: "body" }, h("p", { class: "muted graph-note" }, note), grid)
       ),
       h(
         "div",
@@ -2344,7 +2403,7 @@
         await editor(main, table_, tab);
         return;
       }
-      const remove = () => confirmDanger({
+      const remove2 = () => confirmDanger({
         title: `Delete table ${name}?`,
         warning: `The table and its ${Number(described.ItemCount).toLocaleString()} items are deleted. This can't be undone.`,
         typeName: name,
@@ -2374,7 +2433,7 @@
         heading(
           h("span", { class: "with-tile" }, serviceTile("dynamodb", 40), name),
           "Table",
-          iconButton("trash", "Delete", remove, "danger"),
+          iconButton("trash", "Delete", remove2, "danger"),
           tab === "items" ? null : iconButton("search", "Explore table items", () => location.hash = tablePath(name, "items"), "primary")
         ),
         tabs,
@@ -2466,10 +2525,10 @@
       el: h(
         "div",
         { class: "index-form" },
-        field("Index name", name, { constraint: NAME_RULE }).el,
-        field("Partition key", h("div", { class: "inline" }, hash, hashType)).el,
-        field("Sort key", h("div", { class: "inline" }, range, rangeType), { optional: true }).el,
-        field("Projected attributes", projection).el
+        field2("Index name", name, { constraint: NAME_RULE }).el,
+        field2("Partition key", h("div", { class: "inline" }, hash, hashType)).el,
+        field2("Sort key", h("div", { class: "inline" }, range, rangeType), { optional: true }).el,
+        field2("Projected attributes", projection).el
       ),
       read() {
         if (!NAME.test(name.value.trim())) return `Index name: ${NAME_RULE}`;
@@ -2545,7 +2604,7 @@
         h("p", { class: "muted" }, "Items whose TTL attribute holds a time in the past (seconds since 1970) are deleted."),
         on ? button("Turn off", () => void setTtl(false, d.AttributeName)) : button("Turn on", () => {
           const attribute = textInput({ mono: true, value: "expires" });
-          dialog({ title: "Turn on time to live", body: [field("TTL attribute", attribute, { hint: "A Number attribute holding when the item expires, in seconds since 1970." }).el], action: "Turn on", confirm: () => setTtl(true, attribute.value.trim()) });
+          dialog({ title: "Turn on time to live", body: [field2("TTL attribute", attribute, { hint: "A Number attribute holding when the item expires, in seconds since 1970." }).el], action: "Turn on", confirm: () => setTtl(true, attribute.value.trim()) });
         }, "primary")
       );
     };
@@ -2580,9 +2639,9 @@
     const hashType = select3(KEY_TYPES);
     const range = textInput({ mono: true, placeholder: "orderedAt" });
     const rangeType = select3(KEY_TYPES, "N");
-    const nameField = field("Table name", name, { constraint: NAME_RULE });
-    const hashField = field("Partition key", h("div", { class: "inline" }, hash, hashType), { hint: "Part of the primary key: items are found by it.", constraint: "1 to 255 characters, case-sensitive." });
-    const rangeField = field("Sort key", h("div", { class: "inline" }, range, rangeType), { optional: true, hint: "The second part of the key: it orders items with the same partition key, and queries can ask for a range of it." });
+    const nameField = field2("Table name", name, { constraint: NAME_RULE });
+    const hashField = field2("Partition key", h("div", { class: "inline" }, hash, hashType), { hint: "Part of the primary key: items are found by it.", constraint: "1 to 255 characters, case-sensitive." });
+    const rangeField = field2("Sort key", h("div", { class: "inline" }, range, rangeType), { optional: true, hint: "The second part of the key: it orders items with the same partition key, and queries can ask for a range of it." });
     const settings = radioTiles(
       "settings",
       [
@@ -2601,7 +2660,7 @@
     );
     const read2 = textInput({ value: "5" });
     const write = textInput({ value: "5" });
-    const units = h("div", { class: "inline", hidden: true }, field("Read units", read2).el, field("Write units", write).el);
+    const units = h("div", { class: "inline", hidden: true }, field2("Read units", read2).el, field2("Write units", write).el);
     capacity.onChange((v) => units.hidden = v !== "PROVISIONED");
     const indexes = [];
     const indexList = h("div", { class: "index-list" });
@@ -2622,7 +2681,7 @@
       { hidden: true },
       container("Capacity mode", {}, h("div", { class: "body" }, capacity.el, units)),
       container("Secondary indexes", { info: "Optional" }, h("div", { class: "body" }, h("p", { class: "muted" }, "Query the table by other attributes. A global index has its own partition key."), indexList, iconButton("plus", "Add global index", addIndex))),
-      container("Time to live (TTL)", { info: "Optional" }, h("div", { class: "body" }, field("TTL attribute", ttl, { optional: true, hint: "A Number attribute holding when an item expires, in seconds since 1970. Expired items are deleted." }).el)),
+      container("Time to live (TTL)", { info: "Optional" }, h("div", { class: "body" }, field2("TTL attribute", ttl, { optional: true, hint: "A Number attribute holding when an item expires, in seconds since 1970. Expired items are deleted." }).el)),
       container("Tags", { info: "Optional" }, h("div", { class: "body" }, h("div", { class: "inline" }, tagKey, tagValue)))
     );
     settings.onChange((v) => custom.hidden = v !== "custom");
@@ -2669,19 +2728,19 @@
       }
       return out;
     };
-    const shell = (s2) => /^[A-Za-z0-9_./=:-]+$/.test(s2) ? s2 : `'${s2.replace(/'/g, "'\\''")}'`;
+    const shell2 = (s2) => /^[A-Za-z0-9_./=:-]+$/.test(s2) ? s2 : `'${s2.replace(/'/g, "'\\''")}'`;
     const create = button("Create table", () => void submit(), "primary");
     const check = () => {
-      const bad = problems();
-      create.disabled = bad.length > 0;
+      const bad2 = problems();
+      create.disabled = bad2.length > 0;
       const i = input();
       const parts = [
         "aws dynamodb create-table",
-        `--table-name ${shell(i.TableName || "<name>")}`,
+        `--table-name ${shell2(i.TableName || "<name>")}`,
         `--attribute-definitions ${i.AttributeDefinitions.map((d) => `AttributeName=${d.AttributeName || "<key>"},AttributeType=${d.AttributeType}`).join(" ")}`,
         `--key-schema ${i.KeySchema.map((k) => `AttributeName=${k.AttributeName || "<key>"},KeyType=${k.KeyType}`).join(" ")}`,
         i.BillingMode === "PAY_PER_REQUEST" ? "--billing-mode PAY_PER_REQUEST" : `--provisioned-throughput ReadCapacityUnits=${read2.value},WriteCapacityUnits=${write.value}`,
-        i.GlobalSecondaryIndexes ? `--global-secondary-indexes ${shell(JSON.stringify(i.GlobalSecondaryIndexes))}` : ""
+        i.GlobalSecondaryIndexes ? `--global-secondary-indexes ${shell2(JSON.stringify(i.GlobalSecondaryIndexes))}` : ""
       ].filter(Boolean);
       command.textContent = parts.join(" ");
     };
@@ -2893,14 +2952,14 @@
           href: `#/s/${s2.name}`
         });
       });
-      const items = s2.listings[0]?.items ?? [];
-      if (s2.name === "s3" && items.length) {
-        const objects = items.reduce((n, b) => n + (b.detail.objects ?? 0), 0);
-        const size = items.reduce((n, b) => n + (b.detail.size ?? 0), 0);
+      const items2 = s2.listings[0]?.items ?? [];
+      if (s2.name === "s3" && items2.length) {
+        const objects = items2.reduce((n, b) => n + (b.detail.objects ?? 0), 0);
+        const size = items2.reduce((n, b) => n + (b.detail.size ?? 0), 0);
         out.push({ service: "s3", glyph: "cube", value: objects, label: `Objects · ${bytesShort(size)}`, href: "#/s/s3" });
       }
-      if (s2.name === "sqs" && items.length) {
-        const waiting = items.reduce((n, q) => n + (q.detail.counts?.visible ?? 0), 0);
+      if (s2.name === "sqs" && items2.length) {
+        const waiting = items2.reduce((n, q) => n + (q.detail.counts?.visible ?? 0), 0);
         out.push({ service: "sqs", glyph: "messages", value: waiting, label: "Messages waiting", href: "#/s/sqs" });
       }
     }
@@ -2939,14 +2998,14 @@
   function perMinute(requests) {
     const now = Date.now();
     const all = new Array(MINUTES).fill(0);
-    const bad = new Array(MINUTES).fill(0);
+    const bad2 = new Array(MINUTES).fill(0);
     for (const r of requests) {
       const ago = Math.floor((now - r.time) / 6e4);
       if (ago < 0 || ago >= MINUTES) continue;
       all[MINUTES - 1 - ago] += 1;
-      if (r.status >= 400) bad[MINUTES - 1 - ago] += 1;
+      if (r.status >= 400) bad2[MINUTES - 1 - ago] += 1;
     }
-    return { all, bad };
+    return { all, bad: bad2 };
   }
   function line(values, top2, close) {
     const step = 640 / (values.length - 1);
@@ -2957,7 +3016,7 @@
   }
   function traffic() {
     const window = state.requests.filter((r) => r.time >= Date.now() - MINUTES * 6e4);
-    const { all, bad } = perMinute(window);
+    const { all, bad: bad2 } = perMinute(window);
     const top2 = Math.max(4, ...all);
     const errors = window.filter((r) => r.status >= 400).length;
     const took = window.map((r) => r.duration_ms).sort((a, b) => a - b);
@@ -2974,7 +3033,7 @@
       p.setAttribute("class", cls);
       return p;
     };
-    svg.append(path(line(all, top2, true), "area"), path(line(all, top2, false), "requests"), path(line(bad, top2, false), "errors"));
+    svg.append(path(line(all, top2, true), "area"), path(line(all, top2, false), "requests"), path(line(bad2, top2, false), "errors"));
     const kpi = (label, value, cls = "") => h("div", { class: cls }, h("span", null, label), h("strong", null, value));
     return container(
       "API traffic",
@@ -3135,6 +3194,1087 @@
     return update2;
   };
 
+  // databases.ts
+  var ENGINES = {
+    postgres: { title: "PostgreSQL", port: 5432, image: "postgres", client: "psql" },
+    mysql: { title: "MySQL", port: 3306, image: "mysql", client: "mysql" },
+    mariadb: { title: "MariaDB", port: 3306, image: "mariadb", client: "mariadb" }
+  };
+  function databases() {
+    return service("rds")?.listings.find((l) => l.title === "Databases")?.items.map((i) => i.detail) ?? [];
+  }
+  function database(id) {
+    return databases().find((d) => d.DBInstanceIdentifier === id);
+  }
+  var dbPath = (id, tab = "connectivity") => `#/s/rds/databases/${encodeURIComponent(id)}/${tab}`;
+  var engineText = (d) => `${ENGINES[d.Engine]?.title ?? d.Engine} ${d.EngineVersion}`;
+  var endpointText = (d) => d.Endpoint ? `${d.Endpoint.Address}:${d.Endpoint.Port}` : "-";
+  function statusLabel(status, note = "") {
+    const kind = status === "available" ? "ok" : status === "failed" || status === "incompatible-parameters" ? "bad" : status === "stopped" ? "" : "info";
+    const words = status.replace(/-/g, " ");
+    return h("span", { class: `status ${kind}${kind === "info" ? " busy" : ""}`, title: note || null }, words[0].toUpperCase() + words.slice(1));
+  }
+  function measure(d, key) {
+    const v = d.Stats?.[key];
+    if (d.DBInstanceStatus !== "available" || v == null) return "-";
+    if (key === "cpu") return `${Math.round(Number(v))}%`;
+    if (key === "memory" || key === "size") return bytes(Number(v));
+    return String(v);
+  }
+  async function act(run, done) {
+    try {
+      await run();
+      notice(done);
+    } catch (e) {
+      notice(e.message, "bad");
+    }
+  }
+  var stop = (id) => act(() => rds("StopDBInstance", { DBInstanceIdentifier: id }), `Stopping ${id}. Its data stays; start it again any time.`);
+  var start2 = (id) => act(() => rds("StartDBInstance", { DBInstanceIdentifier: id }), `Starting ${id}`);
+  var reboot = (id) => act(() => rds("RebootDBInstance", { DBInstanceIdentifier: id }), `Rebooting ${id}: a new container from its data, on the same port`);
+  function takeSnapshot(id) {
+    const stamp = (/* @__PURE__ */ new Date()).toISOString().slice(0, 16).replace(/[-:T]/g, "");
+    const name = textInput({ mono: true, value: `${id}-${stamp}` });
+    dialog({
+      title: `Take a snapshot of ${id}`,
+      body: [
+        h("p", { class: "muted" }, "A copy of the database's data, which new databases can start from. The server pauses while it's copied."),
+        field2("Snapshot name", name, { constraint: "1 to 63 letters, numbers or hyphens; starts with a letter." }).el
+      ],
+      action: "Take snapshot",
+      confirm: async () => {
+        await rds("CreateDBSnapshot", { DBInstanceIdentifier: id, DBSnapshotIdentifier: name.value.trim() });
+        notice(`Taking snapshot ${name.value.trim()}`);
+      }
+    });
+  }
+  function checkbox(label, checked = false) {
+    const input = h("input", { type: "checkbox", checked });
+    return { el: h("label", { class: "check" }, input, h("span", null, label)), input };
+  }
+  function modify(d) {
+    const id = String(d.DBInstanceIdentifier);
+    const managed = Boolean(d.MasterUserSecret);
+    const password = h("input", { class: "input mono", type: "password", autocomplete: "new-password", placeholder: "Unchanged" });
+    const port = textInput({ value: String(d.Endpoint?.Port ?? ""), placeholder: "A free one" });
+    const cls = textInput({ mono: true, value: String(d.DBInstanceClass ?? "") });
+    const storage = textInput({ value: String(d.AllocatedStorage ?? 20) });
+    const protect = checkbox("Deletion protection: it can't be deleted until this is off");
+    void rds("DescribeDBInstances", { DBInstanceIdentifier: id }).then((r) => protect.input.checked = field(items(r, "DBInstances")[0], "DeletionProtection") === "true");
+    dialog({
+      title: `Modify ${id}`,
+      body: [
+        managed ? h("p", { class: "muted" }, "The master password is managed in Secrets Manager.") : field2("New master password", password, { optional: true, constraint: `At least 8 characters. Not / ' " @ or spaces.` }).el,
+        field2("Port on this computer", port, { hint: "A new port recreates the container from its data." }).el,
+        h("div", { class: "inline" }, field2("DB instance class", cls).el, field2("Allocated storage, GiB", storage).el),
+        protect.el
+      ],
+      action: "Modify",
+      confirm: async () => {
+        const params = {
+          DBInstanceIdentifier: id,
+          ApplyImmediately: true,
+          DeletionProtection: protect.input.checked
+        };
+        if (password.value) params.MasterUserPassword = password.value;
+        if (port.value.trim() && port.value.trim() !== String(d.Endpoint?.Port ?? "")) params.DBPortNumber = port.value.trim();
+        if (cls.value.trim() !== d.DBInstanceClass) params.DBInstanceClass = cls.value.trim();
+        if (storage.value.trim() !== String(d.AllocatedStorage)) params.AllocatedStorage = storage.value.trim();
+        await rds("ModifyDBInstance", params);
+        notice(`Modifying ${id}`);
+      }
+    });
+  }
+  function remove(ids, after) {
+    const one = ids.length === 1;
+    const snapshot = checkbox("Create a final snapshot", one);
+    const snapName = textInput({ mono: true, value: one ? `${ids[0]}-final` : "" });
+    const snapField = field2("Final snapshot name", snapName);
+    snapField.el.hidden = !one;
+    snapshot.input.addEventListener("change", () => snapField.el.hidden = !snapshot.input.checked);
+    const typed2 = textInput({ mono: true, placeholder: "delete me" });
+    const open = dialog({
+      title: one ? `Delete ${ids[0]}?` : `Delete ${ids.length} databases?`,
+      body: [
+        h("div", { class: "alert warn" }, h("span", null, one ? "The server and its data are deleted. A final snapshot keeps a copy." : `${ids.join(", ")}: their servers and data are deleted.`)),
+        one ? [snapshot.el, snapField.el] : null,
+        field2('To confirm, type "delete me" in the field.', typed2).el
+      ],
+      action: "Delete",
+      danger: true,
+      confirm: async () => {
+        for (const id of ids) {
+          const keep = one && snapshot.input.checked;
+          await rds("DeleteDBInstance", {
+            DBInstanceIdentifier: id,
+            SkipFinalSnapshot: !keep,
+            FinalDBSnapshotIdentifier: keep ? snapName.value.trim() : void 0
+          });
+        }
+        notice(one ? `Deleting ${ids[0]}` : `Deleting ${ids.length} databases`);
+        after?.();
+      }
+    });
+    open.enable(false);
+    typed2.addEventListener("input", () => open.enable(typed2.value === "delete me"));
+  }
+  function actionsOf(d, page = false) {
+    if (!d) return [{ label: "Choose a database", run: () => {
+    }, disabled: true }];
+    const id = String(d.DBInstanceIdentifier);
+    const s2 = d.DBInstanceStatus;
+    const all = [
+      page ? null : { label: "Connect", run: () => void (location.hash = dbPath(id)) },
+      s2 === "stopped" ? { label: "Start", run: () => void start2(id) } : { label: "Stop temporarily", run: () => void stop(id), disabled: s2 !== "available" },
+      { label: "Reboot", run: () => void reboot(id), disabled: s2 !== "available" },
+      page ? null : { label: "Take snapshot", run: () => takeSnapshot(id), disabled: s2 !== "available" && s2 !== "stopped" },
+      page ? null : { label: "Modify", run: () => modify(d), disabled: s2 !== "available" },
+      { label: "Copy endpoint", run: () => void copy(endpointText(d), h("span")).then(() => notice(`Copied ${endpointText(d)}`)), disabled: !d.Endpoint },
+      page ? null : { label: "Delete", run: () => remove([id]), danger: true, line: true }
+    ];
+    return all.filter((x) => x !== null);
+  }
+  var made = null;
+  function databasesPage(main) {
+    const rows = () => databases().filter((d) => matches([d.DBInstanceIdentifier, d.Engine, d.DBInstanceStatus]));
+    let drawn = false;
+    const list2 = table(
+      ["DB identifier", "Status", "Engine", "Class", "Endpoint", "Connections", "CPU"],
+      () => rows().map((d) => ({
+        key: String(d.DBInstanceIdentifier),
+        cells: [
+          h("a", { href: dbPath(d.DBInstanceIdentifier), onclick: (e) => e.stopPropagation() }, d.DBInstanceIdentifier),
+          statusLabel(d.DBInstanceStatus, d.Note),
+          engineText(d),
+          String(d.DBInstanceClass ?? ""),
+          endpointText(d),
+          measure(d, "connections"),
+          measure(d, "cpu")
+        ],
+        mono: [3, 4],
+        open: () => location.hash = dbPath(d.DBInstanceIdentifier)
+      })),
+      () => empty("No databases", "Each one is a real PostgreSQL, MySQL or MariaDB server, in a container on this computer.", "aws rds create-db-instance --engine postgres …"),
+      // The table tells its choices as it's made, before the buttons are.
+      { select: true, onSelect: () => drawn && renderButtons() }
+    );
+    const holder = h("span", { class: "actions-row" });
+    const renderButtons = () => {
+      const chosen = list2.selected().map(String);
+      const one = chosen.length === 1 ? database(chosen[0]) : void 0;
+      const del = iconButton("trash", "Delete", () => remove(chosen), "");
+      del.disabled = !chosen.length;
+      holder.replaceChildren(
+        iconButton("refresh", "", () => list2.update()),
+        actionsMenu("Actions", () => actionsOf(one)),
+        del,
+        iconButton("plus", "Create database", () => location.hash = "#/s/rds/databases/+create", "primary")
+      );
+    };
+    renderButtons();
+    drawn = true;
+    main.replaceChildren(
+      crumbs(["RDS", "#/s/rds"], ["Databases", null]),
+      container(
+        "Databases",
+        { count: databases().length, info: "Real servers", actions: [holder] },
+        h("p", { class: "muted container-note" }, "Each one is a real database server running in a container, on this computer."),
+        h("div", { class: "toolbar" }, filterBox(() => list2.update(), "Find databases")),
+        list2.el
+      )
+    );
+    return () => {
+      list2.update();
+      const count = main.querySelector(".container .count");
+      if (count) count.textContent = ` (${databases().length})`;
+      const ready = made ? database(made) : void 0;
+      if (ready?.DBInstanceStatus === "available" && ready.Endpoint) {
+        notice(`Created database "${made}". ${engineText(ready)} is running and takes connections on ${endpointText(ready)}.`);
+        made = null;
+      }
+    };
+  }
+  var CLASSES = ["db.t4g.micro", "db.t4g.small", "db.t4g.medium", "db.t4g.large", "db.m7g.large", "db.m7g.xlarge", "db.r7g.large"];
+  var IDENTIFIER = /^[A-Za-z](?!.*--)[A-Za-z0-9-]{0,62}$/;
+  var USER = /^[A-Za-z][A-Za-z0-9_]{0,62}$/;
+  var PASSWORD = /^[!-~]{8,128}$/;
+  function select4(options, chosen) {
+    return h("select", { class: "input" }, options.map(([value, label]) => h("option", { value, selected: value === chosen }, label)));
+  }
+  var shell = (s2) => /^[A-Za-z0-9_./=:,@-]+$/.test(s2) ? s2 : `'${s2.replace(/'/g, "'\\''")}'`;
+  function createPage2(main) {
+    const engine = radioTiles(
+      "engine",
+      Object.entries(ENGINES).map(([value, e]) => ({ value, title: e.title, about: h("span", null, "The official ", h("code", null, e.image), " image") })),
+      "postgres"
+    );
+    engine.el.classList.add("three");
+    const version = select4([]);
+    const imageNote = h("div", { class: "field-constraint" });
+    const familyOf = /* @__PURE__ */ new Map();
+    const majorOf = (v) => engine.value() === "postgres" ? v.split(".")[0] : v.split(".").slice(0, 2).join(".");
+    const tagOf = (major) => engine.value() === "postgres" ? `${major}-alpine` : major;
+    const loadVersions = async () => {
+      const kind = engine.value();
+      const [all, def] = await Promise.all([rds("DescribeDBEngineVersions", { Engine: kind }), rds("DescribeDBEngineVersions", { Engine: kind, DefaultOnly: true })]);
+      const fallback = majorOf(field(items(def, "DBEngineVersions")[0], "EngineVersion"));
+      const versions = items(all, "DBEngineVersions").reverse();
+      version.replaceChildren(
+        ...versions.map((v) => {
+          const major = majorOf(field(v, "EngineVersion"));
+          familyOf.set(major, field(v, "DBParameterGroupFamily"));
+          return h("option", { value: major, selected: major === fallback }, `${ENGINES[kind].title} ${major}`);
+        })
+      );
+      await loadGroups();
+      check();
+    };
+    const identifier = textInput({ mono: true, placeholder: "app-db" });
+    const idField = field2("DB instance identifier", identifier, { constraint: "1 to 63 letters, numbers or hyphens; starts with a letter. Unique in this region." });
+    const user = textInput({ mono: true, value: "app" });
+    const userField = field2("Master username", user, { constraint: "Letters, numbers and underscores; starts with a letter." });
+    const credentials = radioTiles(
+      "credentials",
+      [
+        { value: "managed", title: "Managed in Secrets Manager", about: h("span", null, "A random password, kept as a secret you can read with ", h("code", null, "get-secret-value"), ".") },
+        { value: "self", title: "Self managed", about: "Type a password." }
+      ],
+      "self"
+    );
+    const password = h("input", { class: "input mono", type: "password", autocomplete: "new-password" });
+    const passwordField = field2("Master password", password, { constraint: `At least 8 characters. Not / ' " @ or spaces.` });
+    credentials.onChange((v) => passwordField.el.hidden = v === "managed");
+    const dbName = textInput({ mono: true, placeholder: "app" });
+    const cls = select4(CLASSES.map((c) => [c, c]), "db.t4g.micro");
+    const storage = textInput({ value: "20" });
+    const port = textInput({ placeholder: "A free one" });
+    const portNote = h("div", { class: "field-constraint" });
+    const retention = textInput({ value: "1" });
+    const group = select4([["", "The default"]]);
+    const loadGroups = async () => {
+      const family = familyOf.get(version.value) ?? "";
+      const answer = await rds("DescribeDBParameterGroups");
+      const names = items(answer, "DBParameterGroups").filter((g) => field(g, "DBParameterGroupFamily") === family).map((g) => field(g, "DBParameterGroupName"));
+      group.replaceChildren(...names.map((n) => h("option", { value: n.startsWith("default.") ? "" : n }, n)));
+    };
+    const protect = checkbox("Deletion protection: it can't be deleted until this is turned off");
+    const copyTags = checkbox("Copy tags to snapshots", true);
+    const tagKey = textInput({ mono: true, placeholder: "Key" });
+    const tagValue = textInput({ mono: true, placeholder: "Value" });
+    const more = h(
+      "details",
+      { class: "container more" },
+      h("summary", null, h("b", null, "Additional configuration"), h("span", { class: "muted" }, " - backups, parameter group, deletion protection, tags")),
+      h(
+        "div",
+        { class: "body" },
+        field2("DB parameter group", group, { hint: "Kept with the database; its settings aren't applied to the server." }).el,
+        field2("Backup retention period, days", retention, { hint: "Kept as given: snapshots you take are the backups here." }).el,
+        protect.el,
+        copyTags.el,
+        field2("Tag", h("div", { class: "inline" }, tagKey, tagValue), { optional: true }).el
+      )
+    );
+    const input = () => {
+      const managed = credentials.value() === "managed";
+      return {
+        DBInstanceIdentifier: identifier.value.trim(),
+        Engine: engine.value(),
+        EngineVersion: version.value,
+        DBInstanceClass: cls.value,
+        AllocatedStorage: storage.value.trim(),
+        MasterUsername: user.value.trim(),
+        ManageMasterUserPassword: managed ? true : void 0,
+        MasterUserPassword: managed ? void 0 : password.value,
+        DBName: dbName.value.trim(),
+        Port: port.value.trim(),
+        DBParameterGroupName: group.value,
+        BackupRetentionPeriod: retention.value.trim(),
+        DeletionProtection: protect.input.checked ? true : void 0,
+        CopyTagsToSnapshot: copyTags.input.checked ? true : void 0,
+        "Tags.Tag.1.Key": tagKey.value.trim() || void 0,
+        "Tags.Tag.1.Value": tagKey.value.trim() ? tagValue.value : void 0
+      };
+    };
+    const problems = () => {
+      const out = [];
+      const id = identifier.value.trim();
+      const idOk = IDENTIFIER.test(id) && !id.endsWith("-");
+      idField.error(id && !idOk ? "1 to 63 letters, numbers or hyphens; starts with a letter; no two hyphens together and none at the end." : null);
+      if (!idOk) out.push("identifier");
+      const userOk = USER.test(user.value.trim()) && (engine.value() === "postgres" || user.value.trim().length <= 16 && user.value.trim() !== "root");
+      userField.error(user.value && !userOk ? "Letters, numbers and underscores, starting with a letter (MySQL and MariaDB: up to 16, not root)." : null);
+      if (!userOk) out.push("user");
+      if (credentials.value() === "self") {
+        const ok = PASSWORD.test(password.value) && !/[/'"@]/.test(password.value);
+        passwordField.error(password.value && !ok ? `At least 8 printable characters, without / ' " @ or spaces.` : null);
+        if (!ok) out.push("password");
+      }
+      return out;
+    };
+    const command = h("code", { class: "command" });
+    const create = button("Create database", () => void submit(), "primary");
+    const check = () => {
+      create.disabled = problems().length > 0;
+      const kind = engine.value();
+      imageNote.replaceChildren("Runs the image ", h("code", null, `${ENGINES[kind].image}:${tagOf(version.value)}`), ": its current ", version.value, " release.");
+      portNote.replaceChildren(
+        "Leave it empty for a free one. Containers on the ",
+        h("code", null, "ferrocloud"),
+        " network reach it as ",
+        h("code", null, `${identifier.value.trim() || "<identifier>"}:${ENGINES[kind].port}`),
+        "."
+      );
+      const i = input();
+      const flags = [
+        ["--db-instance-identifier", i.DBInstanceIdentifier || "<identifier>"],
+        ["--engine", i.Engine],
+        ["--engine-version", i.EngineVersion],
+        ["--db-instance-class", i.DBInstanceClass],
+        ["--allocated-storage", i.AllocatedStorage],
+        ["--master-username", i.MasterUsername],
+        ["--master-user-password", i.MasterUserPassword ? "<password>" : void 0],
+        ["--db-name", i.DBName],
+        ["--port", i.Port],
+        ["--db-parameter-group-name", i.DBParameterGroupName]
+      ];
+      command.textContent = [
+        "aws rds create-db-instance",
+        ...flags.filter(([, v]) => v !== void 0 && v !== "").map(([k, v]) => `${k} ${shell(String(v))}`),
+        i.ManageMasterUserPassword ? "--manage-master-user-password" : "",
+        i.DeletionProtection ? "--deletion-protection" : ""
+      ].filter(Boolean).join(" ");
+    };
+    const submit = async () => {
+      if (problems().length) return;
+      create.disabled = true;
+      const i = input();
+      try {
+        await rds("CreateDBInstance", i);
+      } catch (e) {
+        notice(e.message, "bad");
+        create.disabled = false;
+        return;
+      }
+      made = String(i.DBInstanceIdentifier).toLowerCase();
+      notice(`Creating ${made}. The first time, the engine's image is downloaded.`);
+      location.hash = "#/s/rds/databases";
+    };
+    engine.onChange(() => void loadVersions());
+    version.addEventListener("change", () => void loadGroups());
+    const page = h("div");
+    page.addEventListener("input", check);
+    page.addEventListener("change", check);
+    page.addEventListener("click", () => setTimeout(check));
+    page.replaceChildren(
+      crumbs(["RDS", "#/s/rds"], ["Databases", "#/s/rds/databases"], ["Create database", null]),
+      heading(h("span", { class: "with-tile" }, serviceTile("rds", 40), "Create database"), "A real database server starts in a container. The first time, its image is downloaded."),
+      h(
+        "div",
+        { class: "narrow" },
+        container("Engine options", {}, h("div", { class: "body" }, engine.el, field2("Engine version", version).el, imageNote)),
+        container("Settings", {}, h("div", { class: "body" }, idField.el, userField.el, h("div", { class: "field" }, h("label", null, "Credentials management"), credentials.el), passwordField.el, field2("Initial database name", dbName, { optional: true }).el)),
+        container(
+          "Instance and storage",
+          {},
+          h("div", { class: "body" }, h("p", { class: "muted" }, "Kept as given and shown as on AWS; they don't limit the container."), h("div", { class: "inline" }, field2("DB instance class", cls).el, field2("Allocated storage, GiB", storage).el))
+        ),
+        container("Connectivity", {}, h("div", { class: "body" }, field2("Port on this computer", port).el, portNote)),
+        more,
+        h("div", { class: "alert info" }, h("span", null, "The same database from a terminal: ", command, " ", button("Copy command", (e) => void copy(command.textContent ?? "", e.currentTarget), "link"))),
+        h("div", { class: "form-actions" }, button("Cancel", () => location.hash = "#/s/rds/databases", "link"), create)
+      )
+    );
+    main.replaceChildren(page);
+    void loadVersions().catch((e) => notice(e.message, "bad"));
+    check();
+    identifier.focus();
+    return () => {
+    };
+  }
+
+  // database.ts
+  var TABS2 = [
+    ["connectivity", "Connectivity"],
+    ["monitoring", "Monitoring"],
+    ["logs", "Logs"],
+    ["configuration", "Configuration"],
+    ["snapshots", "Snapshots"],
+    ["tags", "Tags"]
+  ];
+  var secretName = (arn) => arn.split(":secret:")[1]?.replace(/-[A-Za-z0-9]{6}$/, "") ?? arn;
+  function cell(label, ...value) {
+    return h("div", { class: "cell" }, h("span", null, label), h("div", null, value));
+  }
+  function big(label, value) {
+    return h("div", { class: "cell" }, h("span", null, label), h("strong", { class: "big" }, value));
+  }
+  function copyable(value) {
+    return h("span", { class: "mono" }, value, " ", button("Copy", (e) => void copy(value, e.currentTarget), "link small"));
+  }
+  function summary(d) {
+    const started = d.Stats?.started ? Date.parse(d.Stats.started) : NaN;
+    const running = d.DBInstanceStatus === "available" && started > 0 ? `running for ${duration(Date.now() - started)}` : d.Note || "";
+    return container(
+      "Summary",
+      {},
+      h(
+        "div",
+        { class: "summary" },
+        cell("Status", statusLabel(d.DBInstanceStatus, d.Note)),
+        cell("Engine", engineText(d)),
+        cell("Class", String(d.DBInstanceClass ?? "")),
+        cell("Container", h("span", { class: "mono" }, d.Container), h("small", { class: "muted" }, running)),
+        big("CPU", measure(d, "cpu")),
+        big("Connections", measure(d, "connections")),
+        big("Memory", measure(d, "memory")),
+        big("Data size", measure(d, "size"))
+      )
+    );
+  }
+  function snippets(d) {
+    const kind = String(d.Engine);
+    const pg = kind === "postgres";
+    const host = d.Endpoint?.Address ?? "localhost";
+    const port = d.Endpoint?.Port ?? "<port>";
+    const user = d.MasterUsername;
+    const db = d.DBName ?? (pg ? "postgres" : "");
+    const secret = d.MasterUserSecret ? secretName(String(d.MasterUserSecret)) : "";
+    const password = secret ? `"$(aws secretsmanager get-secret-value --secret-id '${secret}' \\
+    --query SecretString --output text | jq -r .password)"` : "'<your password>'";
+    const env = pg ? "PGPASSWORD" : "MYSQL_PWD";
+    const client = ENGINES[kind]?.client ?? "psql";
+    const shellLine = pg ? `psql -h ${host} -p ${port} -U ${user} ${db}` : `${client} -h ${host} --protocol=TCP -P ${port} -u ${user} ${db}`.trim();
+    const scheme = pg ? "postgresql" : kind;
+    const jdbc = pg ? "postgresql" : kind;
+    return [
+      [client, `${env}=${password} \\
+  ${shellLine}`],
+      ["URL", `${scheme}://${user}:<password>@${host}:${port}/${db}`],
+      [
+        "Node",
+        pg ? `import pg from "pg";
+
+const client = new pg.Client({
+  host: "${host}", port: ${port}, user: "${user}",
+  password: process.env.DB_PASSWORD, database: "${db}",
+});
+await client.connect();` : `import mysql from "mysql2/promise";
+
+const conn = await mysql.createConnection({
+  host: "${host}", port: ${port}, user: "${user}",
+  password: process.env.DB_PASSWORD${db ? `, database: "${db}"` : ""},
+});`
+      ],
+      [
+        "Python",
+        pg ? `import os, psycopg
+
+conn = psycopg.connect(
+    host="${host}", port=${port}, user="${user}",
+    password=os.environ["DB_PASSWORD"], dbname="${db}",
+)` : `import os, pymysql
+
+conn = pymysql.connect(
+    host="127.0.0.1", port=${port}, user="${user}",
+    password=os.environ["DB_PASSWORD"]${db ? `, database="${db}"` : ""},
+)`
+      ],
+      ["Java", `Connection conn = DriverManager.getConnection(
+    "jdbc:${jdbc}://${host}:${port}/${db}", "${user}", System.getenv("DB_PASSWORD"));`]
+    ];
+  }
+  var way = 0;
+  function connectivity(d) {
+    const kind = String(d.Engine);
+    const port = ENGINES[kind]?.port ?? 5432;
+    const secret = d.MasterUserSecret ? String(d.MasterUserSecret) : "";
+    const endpoints = container(
+      "Endpoint and port",
+      {},
+      h(
+        "div",
+        { class: "summary" },
+        cell("From this computer", d.Endpoint ? copyable(endpointText(d)) : h("span", { class: "muted" }, "Once the server is up")),
+        cell("From containers", copyable(`${d.DBInstanceIdentifier}:${port}`), h("small", { class: "muted" }, "on the ferrocloud network")),
+        cell("Master username", h("span", { class: "mono" }, d.MasterUsername)),
+        cell(
+          "Password",
+          secret ? h("span", null, "In Secrets Manager: ", h("a", { class: "mono", href: "#/s/secretsmanager" }, secretName(secret))) : h("span", { class: "muted" }, "The one you set; it isn't shown")
+        )
+      )
+    );
+    const ways = snippets(d);
+    const code = h("pre", { class: "snippet" });
+    const buttons = ways.map(
+      ([label], i) => h("button", { type: "button", class: i === way ? "on" : null, onclick: () => show(i) }, label)
+    );
+    const show = (i) => {
+      way = i;
+      buttons.forEach((b, j) => b.classList.toggle("on", j === i));
+      code.textContent = ways[i][1];
+    };
+    show(Math.min(way, ways.length - 1));
+    const connect = container(
+      "Connect",
+      { actions: [h("div", { class: "segmented" }, buttons)] },
+      h(
+        "div",
+        { class: "body" },
+        h("p", { class: "muted" }, secret ? "Ready to paste. The password is read from Secrets Manager, so it never shows here." : "Ready to paste, with your password where it says."),
+        code,
+        h("div", { class: "row-actions" }, iconButton("copy", "Copy", (e) => void copy(code.textContent ?? "", e.currentTarget)))
+      )
+    );
+    return h("div", null, endpoints, connect);
+  }
+  function databaseMonitoring(id) {
+    const dims = { DBInstanceIdentifier: id };
+    const line2 = (label, metric) => ({ label, namespace: "AWS/RDS", metric, dimensions: dims, stat: "Average" });
+    return monitoring(
+      [
+        { title: "CPU", about: "Percent of one core, average", lines: [line2("CPUUtilization", "CPUUtilization")] },
+        { title: "Connections", about: "Open sessions", lines: [line2("DatabaseConnections", "DatabaseConnections")] },
+        { title: "Freeable memory", about: "Bytes the container can still use", lines: [line2("FreeableMemory", "FreeableMemory")] },
+        { title: "Network", about: "Bytes per second", lines: [line2("Received", "NetworkReceiveThroughput"), line2("Sent", "NetworkTransmitThroughput")] },
+        { title: "Disk", about: "Bytes per second", lines: [line2("Read", "ReadThroughput"), line2("Write", "WriteThroughput")] },
+        { title: "Data size", about: "On disk, bytes", lines: [line2("Data", "DatabaseSize")] }
+      ],
+      {
+        prefix: id,
+        metrics: [line2("CPUUtilization", "CPUUtilization"), line2("DatabaseConnections", "DatabaseConnections"), line2("FreeableMemory", "FreeableMemory"), line2("FreeStorageSpace", "FreeStorageSpace")],
+        owns: (d) => d.DBInstanceIdentifier === id
+      },
+      "Measured from the running container, and kept in CloudWatch as AWS/RDS metrics every minute. Point at a graph to read its values."
+    );
+  }
+  var LEVEL = /\b(LOG|ERROR|FATAL|PANIC|WARNING|NOTICE|INFO|DEBUG\d?|STATEMENT|DETAIL|HINT|CONTEXT):\s+|\[(Note|Warning|ERROR|System|Warn|Error)\]\s*(?:\[[^\]]*\]\s*)*/;
+  function parse(raw) {
+    const [stamp, ...rest] = raw.split(" ");
+    let message = rest.join(" ");
+    const when = Date.parse(stamp);
+    const found = LEVEL.exec(message);
+    let level = "";
+    if (found) {
+      level = (found[1] ?? found[2]).toUpperCase().replace("WARN", "WARNING").replace("WARNINGING", "WARNING");
+      message = message.slice(found.index + found[0].length);
+    }
+    return { time: Number.isNaN(when) ? "" : new Date(when).toLocaleTimeString([], { hour12: false }), level, message };
+  }
+  var bad = (level) => ["ERROR", "FATAL", "PANIC"].includes(level);
+  function logs(d) {
+    const id = String(d.DBInstanceIdentifier);
+    const file = d.Engine === "postgres" ? "error/postgresql.log" : "error/mysql-error.log";
+    let lines = [];
+    let raw = "";
+    let errorsOnly = false;
+    let loaded = 0;
+    let find = "";
+    const list2 = table(
+      ["Time", "Level", "Message"],
+      () => lines.filter((l) => (!errorsOnly || bad(l.level)) && (!find || l.message.toLowerCase().includes(find))).map((l, i) => ({
+        key: i,
+        cells: [l.time, h("span", { class: bad(l.level) ? "level bad" : "level" }, l.level), l.message],
+        mono: [0, 2],
+        open: () => {
+        }
+      })),
+      () => empty(lines.length ? "No lines like that" : "Nothing in the log yet", lines.length ? "Try another word, or All." : "The server writes here as it starts and works.")
+    );
+    list2.el.classList.add("log");
+    const load = async () => {
+      loaded = Date.now();
+      try {
+        const answer = await rds("DownloadDBLogFilePortion", { DBInstanceIdentifier: id, LogFileName: file, NumberOfLines: 500 });
+        raw = field(answer, "LogFileData");
+        lines = raw.split("\n").map(parse).filter((l) => l.message.trim()).reverse();
+      } catch (e) {
+        lines = [];
+        notice(e.message, "bad");
+      }
+      list2.update();
+    };
+    const all = h("button", { type: "button", class: "on", onclick: () => pick(false) }, "All");
+    const errors = h("button", { type: "button", onclick: () => pick(true) }, "Errors");
+    const pick = (only) => {
+      errorsOnly = only;
+      all.classList.toggle("on", !only);
+      errors.classList.toggle("on", only);
+      list2.update();
+    };
+    const search = h("input", {
+      class: "filter",
+      type: "search",
+      placeholder: "Find in the log",
+      oninput: (e) => {
+        find = e.target.value.trim().toLowerCase();
+        list2.update();
+      }
+    });
+    const download = iconButton("download", "Download", () => {
+      const link = h("a", { href: URL.createObjectURL(new Blob([raw], { type: "text/plain" })), download: `${id}-${file.split("/").pop()}` });
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1e3);
+    });
+    const el = container(
+      "Server log",
+      { info: file, actions: [search, h("div", { class: "segmented" }, all, errors), iconButton("refresh", "", () => void load()), download] },
+      h("p", { class: "muted container-note" }, "What the database server writes, from its container, newest first."),
+      list2.el
+    );
+    void load();
+    return {
+      el,
+      update() {
+        if (Date.now() - loaded > 5e3 && el.isConnected) void load();
+      }
+    };
+  }
+  function configuration(id, d) {
+    const body = h("div", { class: "body" }, "Loading…");
+    void (async () => {
+      try {
+        const x = items(await rds("DescribeDBInstances", { DBInstanceIdentifier: id }), "DBInstances")[0];
+        const group = (list2, item, name) => field(items(x, list2).find((g) => g.localName === item), name);
+        const subnet = [...x.children].find((c) => c.localName === "DBSubnetGroup");
+        const rows = [
+          ["ARN", field(x, "DBInstanceArn"), true],
+          ["Resource ID", field(x, "DbiResourceId"), true],
+          ["Engine", `${ENGINES[field(x, "Engine")]?.title ?? field(x, "Engine")} ${field(x, "EngineVersion")}`],
+          ["Image", String(d.Image ?? ""), true],
+          ["Container", String(d.Container ?? ""), true],
+          ["DB instance class", field(x, "DBInstanceClass"), true],
+          ["Storage", `${field(x, "AllocatedStorage")} GiB, ${field(x, "StorageType")}${field(x, "StorageEncrypted") === "true" ? ", encrypted" : ""}`],
+          ["Master username", field(x, "MasterUsername"), true],
+          ["Initial database", field(x, "DBName") || "-", true],
+          ["Port in the container", field(x, "DbInstancePort"), true],
+          ["Parameter group", group("DBParameterGroups", "DBParameterGroup", "DBParameterGroupName"), true],
+          ["Subnet group", subnet ? field(subnet, "DBSubnetGroupName") : "-", true],
+          ["Availability zone", field(x, "AvailabilityZone") || "-"],
+          ["Multi-AZ", field(x, "MultiAZ") === "true" ? "Yes (kept, one server here)" : "No"],
+          ["Backup retention", `${field(x, "BackupRetentionPeriod")} days`],
+          ["Deletion protection", field(x, "DeletionProtection") === "true" ? "On" : "Off"],
+          ["Copy tags to snapshots", field(x, "CopyTagsToSnapshot") === "true" ? "Yes" : "No"],
+          ["Created", new Date(field(x, "InstanceCreateTime")).toLocaleString()]
+        ];
+        body.replaceChildren(h("dl", { class: "details" }, rows.map(([label, value, mono]) => [h("dt", null, label), h("dd", { class: mono ? "mono" : null }, value)])));
+      } catch (e) {
+        body.replaceChildren(e.message);
+      }
+    })();
+    return container("Configuration", { actions: [button("Modify", () => modify(d))] }, body);
+  }
+  function snapshotsTab(id) {
+    const mine = () => snapshots().filter((s2) => s2.DBInstanceIdentifier === id);
+    const list2 = table(
+      ["Snapshot", "Status", "Engine", "Created"],
+      () => mine().map((s2) => ({
+        key: String(s2.DBSnapshotIdentifier),
+        cells: [s2.DBSnapshotIdentifier, statusLabel(s2.Status), `${ENGINES[s2.Engine]?.title ?? s2.Engine} ${s2.EngineVersion}`, new Date(s2.SnapshotCreateTime).toLocaleString()],
+        mono: [0],
+        open: () => openDrawer(
+          String(s2.DBSnapshotIdentifier),
+          statusLabel(s2.Status),
+          h("div", { class: "actions" }, iconButton("database", "Restore to a new database", () => restore(String(s2.DBSnapshotIdentifier)), "primary"))
+        )
+      })),
+      () => empty("No snapshots", "A snapshot is a copy of the data, which new databases start from.")
+    );
+    return { el: container("Snapshots", { actions: [iconButton("camera", "Take snapshot", () => takeSnapshot(id))] }, list2.el), update: list2.update };
+  }
+  function tagsTab(arn) {
+    const body = h("div", { class: "body" }, "Loading…");
+    const load = async () => {
+      const list2 = items(await rds("ListTagsForResource", { ResourceName: arn }), "TagList").map((t) => [field(t, "Key"), field(t, "Value")]);
+      const key = textInput({ mono: true, placeholder: "Key" });
+      const value = textInput({ mono: true, placeholder: "Value" });
+      body.replaceChildren(
+        list2.length ? h(
+          "table",
+          { class: "attributes" },
+          h("thead", null, h("tr", null, h("th", null, "Key"), h("th", null, "Value"), h("th"))),
+          h(
+            "tbody",
+            null,
+            list2.map(
+              ([k, v]) => h(
+                "tr",
+                null,
+                h("td", { class: "mono" }, k),
+                h("td", { class: "mono" }, v),
+                h("td", null, button("Remove", () => void rds("RemoveTagsFromResource", { ResourceName: arn, "TagKeys.member.1": k }).then(load), "link"))
+              )
+            )
+          )
+        ) : h("p", { class: "muted" }, "No tags."),
+        h(
+          "div",
+          { class: "row-actions" },
+          key,
+          value,
+          button("Add tag", () => {
+            if (key.value.trim()) void rds("AddTagsToResource", { ResourceName: arn, "Tags.Tag.1.Key": key.value.trim(), "Tags.Tag.1.Value": value.value }).then(load);
+          })
+        )
+      );
+    };
+    void load().catch((e) => body.replaceChildren(String(e.message)));
+    return container("Tags", {}, body);
+  }
+  function databasePage(main, id, tab) {
+    const here = crumbs(["RDS", "#/s/rds"], ["Databases", "#/s/rds/databases"], [id, null]);
+    const d = database(id);
+    if (!d) {
+      main.replaceChildren(here, heading(id, ""), container("Not here", {}, empty("There's no database by that name", state.inventory ? "It may have been deleted." : "Loading…")));
+      return () => {
+        if (database(id)) databasePage(main, id, tab);
+      };
+    }
+    tab = TABS2.some(([t]) => t === tab) ? tab : "connectivity";
+    const top2 = h("div", null, summary(d));
+    const tabs = h("nav", { class: "tabs" }, TABS2.map(([t, label]) => h("a", { href: dbPath(id, t), class: t === tab ? "on" : null }, label)));
+    let content;
+    let refresh = null;
+    let known = JSON.stringify([d.DBInstanceStatus, d.Endpoint, d.MasterUserSecret]);
+    if (tab === "monitoring") {
+      const view = databaseMonitoring(id);
+      content = view.el;
+      refresh = view.update;
+    } else if (tab === "logs") {
+      const view = logs(d);
+      content = view.el;
+      refresh = view.update;
+    } else if (tab === "configuration") content = configuration(id, d);
+    else if (tab === "snapshots") {
+      const view = snapshotsTab(id);
+      content = view.el;
+      refresh = view.update;
+    } else if (tab === "tags") content = tagsTab(String(d.DBInstanceArn));
+    else content = connectivity(d);
+    const buttons = h("div", { class: "actions" });
+    const drawButtons = (now) => {
+      const s2 = now.DBInstanceStatus;
+      const snap = iconButton("camera", "Take snapshot", () => takeSnapshot(id));
+      snap.disabled = s2 !== "available" && s2 !== "stopped";
+      const change = button("Modify", () => modify(now), "primary");
+      change.disabled = s2 !== "available";
+      buttons.replaceChildren(actionsMenu("Actions", () => actionsOf(database(id), true)), snap, button("Delete", () => remove([id], () => location.hash = "#/s/rds/databases")), change);
+    };
+    drawButtons(d);
+    main.replaceChildren(here, heading(h("span", { class: "with-tile" }, serviceTile("rds", 40), id), "", buttons), top2, tabs, content);
+    return () => {
+      const now = database(id);
+      if (!now) return;
+      top2.replaceChildren(summary(now));
+      drawButtons(now);
+      const next = JSON.stringify([now.DBInstanceStatus, now.Endpoint, now.MasterUserSecret]);
+      if (tab === "connectivity" && next !== known) content.replaceWith(content = connectivity(now));
+      known = next;
+      refresh?.();
+    };
+  }
+
+  // rds.ts
+  function snapshots() {
+    return service("rds")?.listings.find((l) => l.title === "Snapshots")?.items.map((i) => i.detail) ?? [];
+  }
+  function restore(snapshot) {
+    const name = textInput({ mono: true, value: `${snapshot.replace(/-final$/, "")}-restored`.slice(0, 63) });
+    const port = textInput({ placeholder: "A free one" });
+    dialog({
+      title: `Restore ${snapshot}`,
+      body: [
+        h("p", { class: "muted" }, "A new database starts with the snapshot's data, engine, version and master user."),
+        field2("New DB instance identifier", name).el,
+        field2("Port on this computer", port, { optional: true }).el
+      ],
+      action: "Restore",
+      confirm: async () => {
+        await rds("RestoreDBInstanceFromDBSnapshot", { DBSnapshotIdentifier: snapshot, DBInstanceIdentifier: name.value.trim(), Port: port.value.trim() });
+        notice(`Restoring ${snapshot} to ${name.value.trim()}`);
+        location.hash = dbPath(name.value.trim().toLowerCase());
+      }
+    });
+  }
+  function dashboard2(main) {
+    const figures2 = h("div", { class: "figures-row six" });
+    const engines = h("div", { class: "body" });
+    const draw = () => {
+      const all = databases();
+      const by = (s2) => all.filter((d) => d.DBInstanceStatus === s2).length;
+      const link = (href, label, n) => h("a", { class: "figure", href }, h("span", null, label), h("strong", null, String(n)));
+      figures2.replaceChildren(
+        link("#/s/rds/databases", "Databases", all.length),
+        link("#/s/rds/databases", "Available", by("available")),
+        link("#/s/rds/databases", "Stopped", by("stopped")),
+        link("#/s/rds/snapshots", "Snapshots", snapshots().length),
+        link("#/s/rds/databases", "Starting or changing", all.filter((d) => !["available", "stopped", "failed"].includes(d.DBInstanceStatus)).length),
+        link("#/s/rds/databases", "Failed", by("failed"))
+      );
+      engines.replaceChildren(
+        all.length ? h(
+          "ul",
+          { class: "plain" },
+          Object.entries(ENGINES).map(([kind, e]) => {
+            const n = all.filter((d) => d.Engine === kind).length;
+            return n ? h("li", null, h("b", null, e.title), `: ${n}`) : null;
+          })
+        ) : empty("No databases yet", "Create one here, or with the CLI, an SDK or Terraform.", "aws rds create-db-instance --engine postgres …")
+      );
+    };
+    draw();
+    main.replaceChildren(
+      crumbs(["RDS", "#/s/rds"], ["Dashboard", null]),
+      heading(
+        h("span", { class: "with-tile" }, serviceTile("rds", 40), "Dashboard"),
+        "Real PostgreSQL, MySQL and MariaDB servers, each in its own container on this computer, behind RDS's API.",
+        iconButton("plus", "Create database", () => location.hash = "#/s/rds/databases/+create", "primary")
+      ),
+      container("Resources", {}, h("div", { class: "body" }, figures2)),
+      container("By engine", {}, engines),
+      container(
+        "Good to know",
+        {},
+        h(
+          "ul",
+          { class: "body plain notes" },
+          h("li", null, "ferrocloud starts the servers through the container engine (Docker, Podman…). In a container, mount its socket: ", h("code", null, "-v /var/run/docker.sock:/var/run/docker.sock"), "."),
+          h("li", null, "Each database is published on a port of this computer, and named by its identifier on the ", h("code", null, "ferrocloud"), " network for other containers."),
+          h("li", null, "Data lives in a volume per database: it outlives restarts, and goes with the database or a reset.")
+        )
+      )
+    );
+    return draw;
+  }
+  function snapshotsPage(main) {
+    let drawn = false;
+    const list2 = table(
+      ["Snapshot", "Database", "Status", "Engine", "Created"],
+      () => snapshots().filter((s2) => matches([s2.DBSnapshotIdentifier, s2.DBInstanceIdentifier])).map((s2) => ({
+        key: String(s2.DBSnapshotIdentifier),
+        cells: [
+          s2.DBSnapshotIdentifier,
+          h("a", { href: dbPath(s2.DBInstanceIdentifier), onclick: (e) => e.stopPropagation() }, s2.DBInstanceIdentifier),
+          statusLabel(s2.Status),
+          `${ENGINES[s2.Engine]?.title ?? s2.Engine} ${s2.EngineVersion}`,
+          new Date(s2.SnapshotCreateTime).toLocaleString()
+        ],
+        mono: [0],
+        open: () => openDrawer(
+          String(s2.DBSnapshotIdentifier),
+          statusLabel(s2.Status),
+          h("pre", null, JSON.stringify(s2, null, 2)),
+          h("div", { class: "actions" }, iconButton("database", "Restore", () => restore(String(s2.DBSnapshotIdentifier)), "primary"))
+        )
+      })),
+      () => empty("No snapshots", "Take one from a database's page, or with create-db-snapshot.", "aws rds create-db-snapshot --db-instance-identifier app-db --db-snapshot-identifier app-db-1"),
+      { select: true, onSelect: () => drawn && draw() }
+    );
+    const holder = h("span", { class: "actions-row" });
+    const draw = () => {
+      const chosen = list2.selected().map(String);
+      const restoreButton = button("Restore", () => restore(chosen[0]));
+      restoreButton.disabled = chosen.length !== 1;
+      const del = iconButton(
+        "trash",
+        "Delete",
+        () => confirmDanger({
+          title: chosen.length === 1 ? `Delete snapshot ${chosen[0]}?` : `Delete ${chosen.length} snapshots?`,
+          warning: "The copies of the data are deleted. Databases made from them stay.",
+          typeName: chosen.length === 1 ? chosen[0] : "delete",
+          action: "Delete",
+          run: async () => {
+            for (const id of chosen) await rds("DeleteDBSnapshot", { DBSnapshotIdentifier: id });
+            notice(chosen.length === 1 ? `Deleted snapshot ${chosen[0]}` : `Deleted ${chosen.length} snapshots`);
+          }
+        })
+      );
+      del.disabled = !chosen.length;
+      holder.replaceChildren(restoreButton, del);
+    };
+    draw();
+    drawn = true;
+    main.replaceChildren(
+      crumbs(["RDS", "#/s/rds"], ["Snapshots", null]),
+      container("Manual snapshots", { count: snapshots().length, actions: [holder] }, h("div", { class: "toolbar" }, filterBox(() => list2.update(), "Find snapshots")), list2.el)
+    );
+    return () => {
+      list2.update();
+      const count = main.querySelector(".container .count");
+      if (count) count.textContent = ` (${snapshots().length})`;
+    };
+  }
+  function subnetGroupsPage(main) {
+    let groups = [];
+    const list2 = table(
+      ["Name", "Description", "VPC", "Subnets"],
+      () => groups.map((g) => {
+        const name = field(g, "DBSubnetGroupName");
+        const subnets = items(g, "Subnets").map((s2) => field(s2, "SubnetIdentifier"));
+        return {
+          key: name,
+          cells: [name, field(g, "DBSubnetGroupDescription"), field(g, "VpcId"), subnets.join(", ")],
+          mono: [0, 2, 3],
+          open: () => openDrawer(
+            name,
+            h("dl", null, h("dt", null, "ARN"), h("dd", { class: "mono" }, field(g, "DBSubnetGroupArn")), h("dt", null, "Subnets"), h("dd", { class: "mono" }, subnets.join(", "))),
+            h(
+              "div",
+              { class: "actions" },
+              iconButton("trash", "Delete", () => confirmDanger({
+                title: `Delete subnet group ${name}?`,
+                warning: "Databases that name it keep running.",
+                typeName: name,
+                action: "Delete",
+                run: async () => {
+                  await rds("DeleteDBSubnetGroup", { DBSubnetGroupName: name });
+                  notice(`Deleted subnet group ${name}`);
+                  void load();
+                }
+              }), "danger")
+            )
+          )
+        };
+      }),
+      () => empty("No subnet groups", "Kept as given, for what Terraform and CloudFormation set up: databases here are reached on this computer.")
+    );
+    const load = async () => {
+      groups = items(await rds("DescribeDBSubnetGroups"), "DBSubnetGroups");
+      list2.update();
+      const count = main.querySelector(".container .count");
+      if (count) count.textContent = ` (${groups.length})`;
+    };
+    const create = () => {
+      const name = textInput({ mono: true, placeholder: "private" });
+      const about = textInput({ value: "Private subnets" });
+      const subnets = textInput({ mono: true, placeholder: "subnet-0a1b, subnet-2c3d" });
+      dialog({
+        title: "Create subnet group",
+        body: [field2("Name", name).el, field2("Description", about).el, field2("Subnet IDs", subnets, { hint: "Kept as given, separated by commas." }).el],
+        action: "Create",
+        confirm: async () => {
+          const params = { DBSubnetGroupName: name.value.trim(), DBSubnetGroupDescription: about.value };
+          subnets.value.split(/[\s,]+/).filter(Boolean).forEach((s2, i) => params[`SubnetIds.SubnetIdentifier.${i + 1}`] = s2);
+          await rds("CreateDBSubnetGroup", params);
+          notice(`Created subnet group ${name.value.trim()}`);
+          void load();
+        }
+      });
+    };
+    main.replaceChildren(crumbs(["RDS", "#/s/rds"], ["Subnet groups", null]), container("Subnet groups", { count: 0, info: "Kept", actions: [iconButton("plus", "Create subnet group", create, "primary")] }, list2.el));
+    void load().catch((e) => notice(e.message, "bad"));
+    return () => {
+    };
+  }
+  function parameterGroupsPage(main) {
+    let groups = [];
+    const list2 = table(
+      ["Name", "Family", "Description"],
+      () => groups.map((g) => {
+        const name = field(g, "DBParameterGroupName");
+        return { key: name, cells: [name, field(g, "DBParameterGroupFamily"), field(g, "Description")], mono: [0, 1], open: () => void openGroup(name) };
+      }),
+      () => empty("No parameter groups")
+    );
+    const load = async () => {
+      groups = items(await rds("DescribeDBParameterGroups"), "DBParameterGroups");
+      list2.update();
+      const count = main.querySelector(".container .count");
+      if (count) count.textContent = ` (${groups.length})`;
+    };
+    const openGroup = async (name) => {
+      const own2 = name.startsWith("default.");
+      const params = items(await rds("DescribeDBParameters", { DBParameterGroupName: name, Source: "user" }), "Parameters");
+      const key = textInput({ mono: true, placeholder: "work_mem" });
+      const value = textInput({ mono: true, placeholder: "8192" });
+      openDrawer(
+        name,
+        h("p", { class: "muted" }, "Kept with the group and given back; the servers here run with their engine's own settings."),
+        params.length ? h("dl", null, params.map((p) => [h("dt", { class: "mono" }, field(p, "ParameterName")), h("dd", { class: "mono" }, field(p, "ParameterValue"))])) : h("p", { class: "muted" }, "No parameters set."),
+        own2 ? h("p", { class: "muted" }, "A default group can't be changed.") : h(
+          "div",
+          null,
+          h("div", { class: "row-actions" }, key, value, button("Set", () => void (async () => {
+            await rds("ModifyDBParameterGroup", {
+              DBParameterGroupName: name,
+              "Parameters.Parameter.1.ParameterName": key.value.trim(),
+              "Parameters.Parameter.1.ParameterValue": value.value,
+              "Parameters.Parameter.1.ApplyMethod": "immediate"
+            });
+            void openGroup(name);
+          })().catch((e) => notice(e.message, "bad")))),
+          h(
+            "div",
+            { class: "actions" },
+            iconButton("trash", "Delete group", () => confirmDanger({
+              title: `Delete parameter group ${name}?`,
+              warning: "Its parameters are deleted.",
+              typeName: name,
+              action: "Delete",
+              run: async () => {
+                await rds("DeleteDBParameterGroup", { DBParameterGroupName: name });
+                notice(`Deleted parameter group ${name}`);
+                void load();
+              }
+            }), "danger")
+          )
+        )
+      );
+    };
+    const create = async () => {
+      const answer = await rds("DescribeDBEngineVersions");
+      const families = [...new Set(items(answer, "DBEngineVersions").map((v) => field(v, "DBParameterGroupFamily")))];
+      const name = textInput({ mono: true, placeholder: "tuned" });
+      const family = h("select", { class: "input" }, families.map((f) => h("option", { value: f }, f)));
+      const about = textInput({ value: "My settings" });
+      dialog({
+        title: "Create parameter group",
+        body: [field2("Name", name).el, field2("Family", family).el, field2("Description", about).el],
+        action: "Create",
+        confirm: async () => {
+          await rds("CreateDBParameterGroup", { DBParameterGroupName: name.value.trim(), DBParameterGroupFamily: family.value, Description: about.value });
+          notice(`Created parameter group ${name.value.trim()}`);
+          void load();
+        }
+      });
+    };
+    main.replaceChildren(
+      crumbs(["RDS", "#/s/rds"], ["Parameter groups", null]),
+      container("Parameter groups", { count: 0, info: "Kept", actions: [iconButton("plus", "Create parameter group", () => void create(), "primary")] }, list2.el)
+    );
+    void load().catch((e) => notice(e.message, "bad"));
+    return () => {
+    };
+  }
+  var rdsBrowser = {
+    noun: "database",
+    nav: [
+      { label: "Dashboard", path: "" },
+      { label: "Databases", path: "databases", listing: "Databases" },
+      { label: "Snapshots", path: "snapshots", listing: "Snapshots" },
+      { label: "Subnet groups", path: "subnet-groups" },
+      { label: "Parameter groups", path: "parameter-groups" }
+    ],
+    create: () => location.hash = "#/s/rds/databases/+create",
+    page: (main, path) => {
+      const [page, ...rest] = path.split("/");
+      if (page === "databases") {
+        const [id, tab] = rest.map(decodeURIComponent);
+        if (id === "+create") return createPage2(main);
+        return id ? databasePage(main, id, tab ?? "") : databasesPage(main);
+      }
+      if (page === "snapshots") return snapshotsPage(main);
+      if (page === "subnet-groups") return subnetGroupsPage(main);
+      if (page === "parameter-groups") return parameterGroupsPage(main);
+      if (page) {
+        const name = decodeURIComponent(page);
+        if (snapshots().some((s2) => s2.DBSnapshotIdentifier === name)) return snapshotsPage(main);
+        return databasePage(main, name, rest[0] ?? "");
+      }
+      return dashboard2(main);
+    }
+  };
+
   // s3.ts
   var PAGE2 = 1e3;
   function keyPath(key) {
@@ -3156,9 +4296,9 @@
     return response;
   }
   async function listFolder(bucket, prefix, token) {
-    const query = new URLSearchParams({ "list-type": "2", delimiter: "/", prefix, "max-keys": String(PAGE2) });
-    if (token) query.set("continuation-token", token);
-    const response = await s3("GET", `/${encodeURIComponent(bucket)}?${query}`);
+    const query2 = new URLSearchParams({ "list-type": "2", delimiter: "/", prefix, "max-keys": String(PAGE2) });
+    if (token) query2.set("continuation-token", token);
+    const response = await s3("GET", `/${encodeURIComponent(bucket)}?${query2}`);
     const doc = new DOMParser().parseFromString(await response.text(), "application/xml");
     const text = (el, tag) => el.getElementsByTagName(tag)[0]?.textContent ?? "";
     return {
@@ -3188,7 +4328,7 @@
       ];
       return h("dl", null, rows.filter(([, v]) => v).map(([k, v, mono]) => [h("dt", null, k), h("dd", { class: mono ? "mono" : null }, v)]));
     };
-    const remove = () => confirmDanger({
+    const remove2 = () => confirmDanger({
       title: `Delete ${name}?`,
       warning: `The object ${object.key} (${bytes(object.size)}) is deleted. This can't be undone.`,
       action: "Delete object",
@@ -3203,7 +4343,7 @@
       "div",
       { class: "actions" },
       h("a", { class: "button primary", href: url, download: name }, icon("download", 16), "Download"),
-      button([icon("trash", 16), "Delete"], remove, "danger")
+      button([icon("trash", 16), "Delete"], remove2, "danger")
     );
     openDrawer(name, facts(""), actions);
     try {
@@ -3349,7 +4489,7 @@
   }
   function newBucket() {
     const name = textInput({ placeholder: "my-bucket", mono: true });
-    const nameField = field("Bucket name", name, {
+    const nameField = field2("Bucket name", name, {
       constraint: "3 to 63 characters: lowercase letters, numbers, dots (.) and hyphens (-), starting and ending with a letter or number."
     });
     const open = dialog({
@@ -3588,7 +4728,7 @@
         void load();
       }
     });
-    const remove = () => confirmDanger({
+    const remove2 = () => confirmDanger({
       title: `Delete queue ${name}?`,
       warning: "The queue and every message in it are deleted. This can't be undone.",
       typeName: name,
@@ -3605,7 +4745,7 @@
         h("span", { class: "with-tile" }, serviceTile("sqs", 40), name),
         fifo ? "FIFO queue" : "Standard queue",
         iconButton("trash", "Purge", purge),
-        iconButton("trash", "Delete", remove, "danger")
+        iconButton("trash", "Delete", remove2, "danger")
       ),
       h(
         "div",
@@ -3664,7 +4804,7 @@
     );
     const name = textInput({ placeholder: "my-queue", mono: true });
     const suffix = h("span", { class: "suffix mono", hidden: true }, ".fifo");
-    const nameField = field("Name", h("div", { class: "with-suffix" }, name, suffix), {
+    const nameField = field2("Name", h("div", { class: "with-suffix" }, name, suffix), {
       constraint: "Up to 80 characters: letters, numbers, hyphens (-) and underscores (_). Case matters."
     });
     const fifo = () => type.value() === "fifo";
@@ -3709,6 +4849,7 @@
   BROWSERS.sqs = sqsBrowser;
   BROWSERS.dynamodb = dynamodbBrowser;
   BROWSERS.cloudwatch = cloudwatchBrowser;
+  BROWSERS.rds = rdsBrowser;
   var PAGES = {
     home,
     service: servicePage,
@@ -3777,12 +4918,12 @@
       if (document.visibilityState === "visible") void load();
     }, ms);
   }
-  function start2() {
+  function start3() {
     setUpTopBar();
     addEventListener("hashchange", route);
     route();
     every(REFRESH_MS, loadInventory);
     every(REQUESTS_MS, loadRequests);
   }
-  start2();
+  start3();
 })();

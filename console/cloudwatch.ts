@@ -22,6 +22,7 @@ function resourceHref(svc: string, resource: string): string | null {
   if (svc === "dynamodb") return `#/s/dynamodb/${r}/monitoring`;
   if (svc === "s3") return `#/s/s3/${r}/`;
   if (svc === "sqs") return `#/s/sqs/${r}`;
+  if (svc === "rds") return `#/s/rds/databases/${r}/monitoring`;
   return null;
 }
 

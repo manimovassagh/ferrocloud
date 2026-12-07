@@ -97,7 +97,7 @@ why.
 
 ## Where it stands
 
-Version 0.13.0: nine services, RDS's databases real servers in containers, and DynamoDB's and CloudWatch's own pages in the console. The console's tables (step 2) are to be
+Version 0.14.0: nine services, RDS's databases real servers in containers, and DynamoDB's, CloudWatch's and RDS's own pages in the console. The console's tables (step 2) are to be
 built in React (see the roadmap).
 
 | Service | What works |
@@ -110,7 +110,7 @@ built in React (see the roadmap).
 | SSM Parameter Store | `String`, `StringList` and `SecureString` parameters; versions, history, labels and selectors (`name:3`, `name:label`); paths, recursive, paged by ten; filters, tags. A `SecureString` read without decryption is opaque. KMS keys, tiers and policies kept. 13 operations |
 | DynamoDB | Tables with a partition key and an optional sort key; items with every type, exact decimal numbers; conditions, update expressions (`SET`, `REMOVE`, `ADD`, `DELETE`, `if_not_exists`, `list_append`), projections, and the older `Expected`/`KeyConditions`/`AttributeUpdates` forms; queries and scans with filters, paging (`Limit`, 1 MB pages) and parallel segments; global and local secondary indexes with their projections; batches; transactions that happen whole or not at all, with `CancellationReasons`; TTL; tags. Capacity, streams, encryption and point-in-time recovery settings are kept. 24 operations |
 | CloudWatch | `PutMetricData` (values, value lists, statistic sets), `GetMetricStatistics`, `GetMetricData` with percentiles and metric math, `ListMetrics`; metric alarms evaluated for real (datapoints to alarm, missing data treated four ways, `SetAlarmState`), their history, tags; dashboards. ferrocloud's own metrics: requests, errors and latency per service and operation, `AWS/S3`, `AWS/SQS`, `AWS/DynamoDB`, `AWS/RDS`. In RPC v2 CBOR, JSON 1.0 and the query protocol. 19 operations |
-| RDS | DB instances as real PostgreSQL, MySQL and MariaDB servers in containers: create, describe, modify, stop, start, reboot, delete with a final snapshot; snapshots that copy the data volume, restore from them; master passwords managed in Secrets Manager; subnet and parameter groups (kept), tags, engine versions. Clusters (Aurora), read replicas and proxies aren't here. 25 operations |
+| RDS | DB instances as real PostgreSQL, MySQL and MariaDB servers in containers: create, describe, modify, stop, start, reboot, delete with a final snapshot; snapshots that copy the data volume, restore from them; master passwords managed in Secrets Manager; subnet and parameter groups (kept), tags, engine versions; the server's log (`DescribeDBLogFiles`, `DownloadDBLogFilePortion`). Clusters (Aurora), read replicas and proxies aren't here. 27 operations |
 
 The account is always `000000000000`; the region is whatever a request
 is signed for, `us-east-1` when it names none.
@@ -387,6 +387,20 @@ Where the line is (agreed, and kept in `console/NOTICE`):
   `alarms.ts`, `metrics.ts` and `dashboards.ts`; every action calls
   CloudWatch's own API. A metric's name is no longer taken for the
   resource a request was for.
+- **RDS's pages** (0.14.0, mockups 13 to 18): Dashboard, Databases
+  (status, engine, endpoint, connections and CPU, live; Actions: connect,
+  stop or start, reboot, take a snapshot, modify, copy the endpoint,
+  delete), Create database (engine and major version, credentials typed
+  or managed in Secrets Manager, class and storage, port, parameter
+  group, deletion protection, a tag, and the CLI command), a database's
+  page (its numbers now, and tabs: Connectivity with the endpoints and
+  code to connect in psql or mysql, a URL, Node, Python and Java;
+  Monitoring from `AWS/RDS`; the server's Logs with Errors only and
+  Download; Configuration; Snapshots; Tags), Snapshots (restore,
+  delete), subnet and parameter groups. Every action calls RDS's own API
+  in the query protocol (`aws.ts`'s `query`); what changes by the second
+  comes from the inventory. Files: `rds.ts`, `databases.ts`,
+  `database.ts`.
 
 Mockups of the agreed design are in `docs/mockups/`; screenshots of the
 console as built are in `docs/`.
@@ -481,7 +495,7 @@ Each line is an issue here; the roadmap issue links them all.
 
 S3, SQS, IAM, STS; Secrets Manager and SSM Parameter Store (0.9.0);
 DynamoDB and CloudWatch (0.10.0); CloudWatch's console pages (0.12.0);
-the container engine and RDS (0.13.0).
+the container engine and RDS (0.13.0); RDS's console pages (0.14.0).
 
 ### Phase 1: data
 
@@ -539,8 +553,8 @@ the container engine and RDS (0.13.0).
 
 ### Phase 4: more of what apps use
 
-- **RDS**: done in 0.13.0, PostgreSQL, MySQL and MariaDB. Still to
-  come: its console pages (mockups 13 to 18), parameter groups applied
+- **RDS**: done in 0.13.0, PostgreSQL, MySQL and MariaDB, with its
+  console pages in 0.14.0. Still to come: parameter groups applied
   to the servers, read replicas, Aurora clusters.
 - **ElastiCache**: real Redis (Valkey) containers behind the API.
 - **Route 53**: hosted zones and records, answered by a small DNS

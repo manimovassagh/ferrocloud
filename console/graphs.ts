@@ -76,6 +76,14 @@ export function number(v: number): string {
   return Math.abs(v) >= 100 || Number.isInteger(v) ? Math.round(v).toLocaleString() : v.toFixed(2);
 }
 
+/** A tick's number, short enough for the axis: 12k, 34M, 16G. */
+function short(v: number): string {
+  for (const [size, unit] of [[1e12, "T"], [1e9, "G"], [1e6, "M"], [1e3, "k"]] as const) {
+    if (Math.abs(v) >= size) return `${+(v / size).toFixed(1)}${unit}`;
+  }
+  return number(v);
+}
+
 const SVG = "http://www.w3.org/2000/svg";
 function s<K extends keyof SVGElementTagNameMap>(tag: K, attributes: Record<string, string | number>): SVGElementTagNameMap[K] {
   const el = document.createElementNS(SVG, tag);
@@ -102,7 +110,7 @@ export function chart(
     const v = max - (i * max) / 3;
     svg.append(s("line", { x1: left, x2: w, y1: y(v), y2: y(v), class: "rule" }));
     const label = s("text", { x: left - 6, y: y(v) + 3, "text-anchor": "end", class: "tick" });
-    label.textContent = number(v);
+    label.textContent = short(v);
     svg.append(label);
   }
   for (let i = 0; i < 5 && times.length > 1; i++) {

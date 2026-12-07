@@ -1,5 +1,8 @@
-// Calls to the emulated services' own APIs, in their JSON protocol, so
-// what the console does shows in the request log like any tool's.
+// Calls to the emulated services' own APIs, in their JSON protocol or
+// the query protocol (form fields in, XML out), so what the console does
+// shows in the request log like any tool's.
+
+import { state } from "./state";
 
 /** A JSON reply; its fields differ per operation. */
 export type Answer = Record<string, any>;
@@ -17,5 +20,47 @@ export async function call(target: string, operation: string, input: object): Pr
 }
 
 export const dynamodb = (operation: string, input: object): Promise<Answer> => call("DynamoDB_20120810", operation, input);
+
+/** A query-protocol call's parameters; empty and undefined ones aren't sent. */
+export type Params = Record<string, string | number | boolean | undefined>;
+
+/**
+ * Calls `action` of `service` in the query protocol, signed with dummy
+ * credentials for the service; gives the reply's result element, or
+ * throws the error's message.
+ */
+export async function query(service: string, version: string, action: string, params: Params = {}): Promise<Element> {
+  const form = new URLSearchParams({ Action: action, Version: version });
+  for (const [key, value] of Object.entries(params)) if (value !== undefined && value !== "") form.set(key, String(value));
+  const region = state.health?.region ?? "us-east-1";
+  const response = await fetch("/", {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded; charset=utf-8",
+      authorization: `AWS4-HMAC-SHA256 Credential=console/20200101/${region}/${service}/aws4_request, SignedHeaders=host, Signature=console`,
+    },
+    body: form,
+  });
+  const doc = new DOMParser().parseFromString(await response.text(), "application/xml");
+  if (!response.ok) throw new Error(doc.getElementsByTagName("Message")[0]?.textContent ?? `${action}: ${response.status}`);
+  return doc.getElementsByTagName(`${action}Result`)[0] ?? doc.documentElement;
+}
+
+/** An element's child by name. */
+export function child(el: Element | undefined, name: string): Element | undefined {
+  return el ? [...el.children].find((c) => c.localName === name) : undefined;
+}
+
+/** The text of an element's child, or "". */
+export function field(el: Element | undefined, name: string): string {
+  return child(el, name)?.textContent ?? "";
+}
+
+/** The children of `el`'s child `list`: the items of a list. */
+export function items(el: Element | undefined, list: string): Element[] {
+  return [...(child(el, list)?.children ?? [])];
+}
+
+export const rds = (action: string, params: Params = {}): Promise<Element> => query("rds", "2014-10-31", action, params);
 
 export const cloudwatch = (operation: string, input: object): Promise<Answer> => call("GraniteServiceVersion20100801", operation, input);

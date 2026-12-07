@@ -263,6 +263,38 @@ export function iconButton(glyph: string, label: string, onclick: (e: Event) => 
   return button([icon(glyph, 16), label], onclick, kind);
 }
 
+/** One choice of an Actions menu; `line` draws a line above it. */
+export interface MenuItem {
+  label: string;
+  run(): void;
+  danger?: boolean;
+  disabled?: boolean;
+  line?: boolean;
+}
+
+/** A button that opens a menu of actions, made when it opens. */
+export function actionsMenu(label: string, choices: () => MenuItem[], kind = ""): HTMLElement {
+  const menu = h("div", { class: "dropdown", hidden: true, role: "menu" });
+  const close = () => {
+    menu.hidden = true;
+    removeEventListener("click", close);
+  };
+  const toggle = button([label, h("span", { class: "caret" }, "▾")], (e) => {
+    e.stopPropagation();
+    if (!menu.hidden) return close();
+    fill(
+      menu,
+      choices().map((c) => [
+        c.line ? h("hr") : null,
+        h("button", { class: c.danger ? "danger" : null, disabled: c.disabled, role: "menuitem", onclick: () => (close(), c.run()) }, c.label),
+      ]),
+    );
+    menu.hidden = false;
+    addEventListener("click", close);
+  }, kind);
+  return h("span", { class: "dropdown-holder" }, toggle, menu);
+}
+
 /** A notice on top of the page, gone after a while or when closed. */
 export function notice(text: string, kind: "ok" | "bad" = "ok"): void {
   const note = h(

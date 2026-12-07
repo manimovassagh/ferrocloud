@@ -106,6 +106,13 @@ async fn checks_what_it_is_asked_for() {
     .await;
     assert_eq!(status, 404);
     assert!(body.contains("<Code>DBSnapshotNotFound</Code>"), "{body}");
+    let (status, body) = rds(
+        &address,
+        "Action=DescribeDBLogFiles&DBInstanceIdentifier=nope",
+    )
+    .await;
+    assert_eq!(status, 404);
+    assert!(body.contains("<Code>DBInstanceNotFound</Code>"), "{body}");
     let (_, body) = rds(&address, "Action=StartDBCluster&DBClusterIdentifier=x").await;
     assert!(body.contains("<Code>InvalidAction</Code>"), "{body}");
 }

@@ -440,7 +440,9 @@ async fn check(runner: &Runner, store: &Store, db: &Database) {
                     true
                 });
             }
-            let stats = measure(runner, db).await;
+            let mut stats = measure(runner, db).await;
+            // When its container started, for "running for 2 hours".
+            stats["started"] = json!(state.started_at);
             let _ = records::change_database(store, &db.id, |d| {
                 d.stats = stats;
                 true
