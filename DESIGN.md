@@ -97,7 +97,7 @@ why.
 
 ## Where it stands
 
-Version 0.15.0: nine services, RDS's databases real servers in
+Version 0.15.1: nine services, RDS's databases real servers in
 containers, and DynamoDB's, CloudWatch's and RDS's own pages in the
 console, which is React with Cloudscape's components.
 

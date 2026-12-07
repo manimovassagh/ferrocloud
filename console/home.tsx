@@ -356,7 +356,7 @@ export function Home() {
       header={
         <PageHeader
           title="Console Home"
-          about="Your local AWS, on this computer. Nothing here leaves it, and nothing is billed."
+          about="An emulator of AWS's APIs, on this computer. Nothing here leaves it, and nothing is billed."
           actions={
             <>
               <Button iconName="refresh" onClick={reset}>

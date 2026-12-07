@@ -42,7 +42,7 @@ function Figure({ label, value }: { label: string; value: string }) {
   return (
     <div>
       <Box variant="awsui-key-label">{label}</Box>
-      <div className="big">{value}</div>
+      <div className="big-figure">{value}</div>
     </div>
   );
 }
