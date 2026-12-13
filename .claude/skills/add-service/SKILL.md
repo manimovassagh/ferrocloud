@@ -82,7 +82,17 @@ what to build and what to leave out.
 - What listens on a port (API Gateway, ALB, function URLs) is served by
   ferrocloud itself on 4566 under a path or a host name
   (`<id>.execute-api.localhost:4566`), so nothing else needs publishing.
-- Logs from containers go to CloudWatch Logs once it exists.
+  `Service::serves_host` claims such hosts before any other routing
+  (Lambda's `*.lambda-url.*`).
+- Code in a container that calls ferrocloud (a runtime API, the AWS
+  APIs) finds it with `functions::reach`: by name on the `ferrocloud`
+  network when ferrocloud is in a container, else
+  `host.docker.internal`. Give it `AWS_ENDPOINT_URL` and dummy keys.
+- What's printed in a container goes to CloudWatch Logs with
+  `journal::records::append` (the group and stream are made when
+  missing), as Lambda's runs do.
+- Containers that are no use once ferrocloud stops (warm environments)
+  go in `Service::stop`; it has three seconds.
 
 ## 5. Tests
 

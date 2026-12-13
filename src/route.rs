@@ -19,6 +19,9 @@ pub struct Route {
     pub region: String,
     /// The access key the caller used. Any is accepted.
     pub access_key: Option<String>,
+    /// The `Host` it was sent to, lowercase: some services take requests
+    /// by it (a Lambda function's URL).
+    pub host: String,
 }
 
 /// Reads the route from a request's headers, query and (for form posts)
@@ -44,6 +47,7 @@ pub fn route_at(headers: &HeaderMap, path: &str, query: &[(String, String)], bod
         .map(parse_scope)
         .unwrap_or_default();
     let content_type = header("content-type").unwrap_or_default();
+    let host = header("host").unwrap_or_default().to_ascii_lowercase();
 
     if header("smithy-protocol") == Some("rpc-v2-cbor")
         && let Some(rest) = path.strip_prefix("/service/")
@@ -56,6 +60,7 @@ pub fn route_at(headers: &HeaderMap, path: &str, query: &[(String, String)], bod
             protocol: Protocol::Cbor,
             region: scope.region.unwrap_or_else(|| DEFAULT_REGION.to_owned()),
             access_key: scope.access_key,
+            host,
         };
     }
     let (target_prefix, target_operation) = match header("x-amz-target") {
@@ -99,6 +104,7 @@ pub fn route_at(headers: &HeaderMap, path: &str, query: &[(String, String)], bod
         protocol,
         region: scope.region.unwrap_or_else(|| DEFAULT_REGION.to_owned()),
         access_key: scope.access_key,
+        host,
     }
 }
 

@@ -13,7 +13,7 @@
 //! - `events.rs`: the record of requests, kept and streamed live.
 //! - `capture.rs`: what the record keeps of each request, secrets masked.
 //! - `engine/`: running containers, through a Docker-compatible engine,
-//!   for the services that run real things (RDS).
+//!   for the services that run real things (RDS, EC2, Lambda).
 //! - `store.rs`: where data lives: a folder with a SQLite database.
 //! - `local.rs`: running it on a computer: its data folder, the browser,
 //!   and asking a running one things (`ferrocloud start`, `status`…).
@@ -24,8 +24,8 @@
 //! - `json_input.rs`: a JSON-protocol request's fields, tags and times.
 //! - `query.rs`: the query protocol's form fields and XML replies.
 //! - `sts/`, `iam/`, `s3/`, `sqs/`, `secretsmanager/`, `ssm/`,
-//!   `dynamodb/`, `cloudwatch/`, `rds/`, `ec2/`: the services, one folder
-//!   each.
+//!   `dynamodb/`, `cloudwatch/`, `logs/`, `rds/`, `ec2/`, `lambda/`: the
+//!   services, one folder each.
 //! - `objects/`: object storage with no AWS in it, which S3 is built on.
 //! - `queues/`: message queues with no AWS in it, which SQS is built on.
 //! - `secrets/`: named values with versions, with no AWS in it, which
@@ -38,6 +38,10 @@
 //!   it, which EC2's instances are built on.
 //! - `metrics/`: numbers over time and their statistics, with no AWS in
 //!   it, which CloudWatch is built on.
+//! - `journal/`: log lines in groups and streams, filter patterns and
+//!   queries, with no AWS in it, which CloudWatch Logs is built on.
+//! - `functions/`: code run in containers on request, with a runtime API
+//!   and warm environments, with no AWS in it, which Lambda is built on.
 
 pub mod admin;
 pub mod base64;
@@ -51,9 +55,13 @@ pub mod dynamodb;
 pub mod ec2;
 pub mod engine;
 pub mod events;
+pub mod functions;
 pub mod iam;
+pub mod journal;
 pub mod json_input;
+pub mod lambda;
 pub mod local;
+pub mod logs;
 pub mod machines;
 pub mod md5;
 pub mod metrics;

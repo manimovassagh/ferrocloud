@@ -61,6 +61,21 @@ pub fn handle(app: &Arc<App>, method: &Method, path: &str, query: Option<&str>) 
                 ),
             }
         }
+        (&Method::GET, code) if code.starts_with("lambda/code/") => {
+            // A Lambda function's code, where GetFunction says it is.
+            let name = &code["lambda/code/".len()..];
+            let ok = name.len() == 68
+                && name.ends_with(".zip")
+                && name[..64].chars().all(|c| c.is_ascii_hexdigit());
+            match ok.then(|| std::fs::read(crate::lambda::code_path(&app.store, &name[..64]))) {
+                Some(Ok(bytes)) => hyper::Response::builder()
+                    .status(StatusCode::OK)
+                    .header("content-type", "application/zip")
+                    .body(Body::full(Bytes::from(bytes)))
+                    .expect("a valid response"),
+                _ => json_reply(StatusCode::NOT_FOUND, &json!({ "error": "no such code" })),
+            }
+        }
         (&Method::GET, "console") => redirect(console::PATH),
         (&Method::GET, file) if file.starts_with("console/") => {
             console::serve(&file["console/".len()..])

@@ -1,6 +1,6 @@
 [package]
 name = "ferrocloud"
-version = "0.16.0"
+version = "0.17.0"
 edition = "2024"
 rust-version = "1.95"
 authors = ["Mani Movassagh"]
@@ -23,6 +23,8 @@ bytes = "1.12.1"
 http-body-util = "0.1.5"
 hyper = { version = "1.12", features = ["server", "client", "http1"] }
 hyper-util = { version = "0.1.21", features = ["tokio"] }
+# Inflating Lambda's zip packages, in pure Rust.
+miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 # SQLite compiled in: the program has nothing to install beside it.
 rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
 serde = { version = "1.0.229", features = ["derive"] }

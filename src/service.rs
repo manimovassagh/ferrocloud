@@ -57,6 +57,12 @@ pub trait Service: Send + Sync {
         Ok(())
     }
 
+    /// Whether it takes every request sent to this host, whatever else
+    /// it says: a Lambda function's URL.
+    fn serves_host(&self, _host: &str) -> bool {
+        false
+    }
+
     /// Whether it takes requests that name no service at all (not
     /// signed, no target, no action), as S3 does for public reads.
     fn takes_unsigned(&self) -> bool {
@@ -95,6 +101,12 @@ pub trait Service: Send + Sync {
     /// Work that takes its time, which it runs on its own for as long as
     /// ferrocloud serves (RDS starting and stopping database servers).
     fn run(&self, _store: Arc<Store>) -> Option<Worker> {
+        None
+    }
+
+    /// Clears what's no use once ferrocloud stops (Lambda's warm
+    /// environments). It has a few seconds.
+    fn stop(&self) -> Option<Worker> {
         None
     }
 
@@ -146,6 +158,8 @@ impl Registry {
             .with(crate::ssm::Ssm)
             .with(crate::dynamodb::DynamoDb)
             .with(crate::cloudwatch::CloudWatch)
+            .with(crate::logs::Logs)
+            .with(crate::lambda::Lambda::default())
             .with(crate::rds::Rds::default())
             .with(crate::ec2::Ec2::default())
     }
@@ -159,9 +173,13 @@ impl Registry {
         &self.services
     }
 
-    /// The service a request is for: by what it was signed for, else by
-    /// its target, else the one that takes unsigned requests.
+    /// The service a request is for: by its host when a service serves
+    /// it, else by what it was signed for, else by its target, else the
+    /// one that takes unsigned requests.
     pub fn find(&self, route: &Route) -> Option<&Arc<dyn Service>> {
+        if let Some(service) = self.services.iter().find(|s| s.serves_host(&route.host)) {
+            return Some(service);
+        }
         let by_signing = route.signing_name.as_deref().and_then(|name| {
             self.services
                 .iter()

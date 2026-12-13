@@ -97,8 +97,9 @@ why.
 
 ## Where it stands
 
-Version 0.16.0: ten services, RDS's databases real servers and EC2's
-instances real Linux machines in containers, and DynamoDB's,
+Version 0.17.0: twelve services, RDS's databases real servers, EC2's
+instances real Linux machines and Lambda's functions real code in
+containers, CloudWatch Logs holding what they print, and DynamoDB's,
 CloudWatch's, RDS's and EC2's own pages in the console, which is React
 with Cloudscape's components.
 
@@ -111,7 +112,9 @@ with Cloudscape's components.
 | Secrets Manager | Secrets with string or binary values, versions with `AWSCURRENT`/`AWSPREVIOUS` and custom stages, idempotent `ClientRequestToken`, by name, ARN or partial ARN; delete with a recovery window or at once, restore; filters, tags, batch get, random passwords. Resource policies and KMS keys kept. 18 operations |
 | SSM Parameter Store | `String`, `StringList` and `SecureString` parameters; versions, history, labels and selectors (`name:3`, `name:label`); paths, recursive, paged by ten; filters, tags. A `SecureString` read without decryption is opaque. AWS's public parameters for the newest AMIs (`/aws/service/…`). KMS keys, tiers and policies kept. 13 operations |
 | DynamoDB | Tables with a partition key and an optional sort key; items with every type, exact decimal numbers; conditions, update expressions (`SET`, `REMOVE`, `ADD`, `DELETE`, `if_not_exists`, `list_append`), projections, and the older `Expected`/`KeyConditions`/`AttributeUpdates` forms; queries and scans with filters, paging (`Limit`, 1 MB pages) and parallel segments; global and local secondary indexes with their projections; batches; transactions that happen whole or not at all, with `CancellationReasons`; TTL; tags. Capacity, streams, encryption and point-in-time recovery settings are kept. 24 operations |
-| CloudWatch | `PutMetricData` (values, value lists, statistic sets), `GetMetricStatistics`, `GetMetricData` with percentiles and metric math, `ListMetrics`; metric alarms evaluated for real (datapoints to alarm, missing data treated four ways, `SetAlarmState`), their history, tags; dashboards. ferrocloud's own metrics: requests, errors and latency per service and operation, `AWS/S3`, `AWS/SQS`, `AWS/DynamoDB`, `AWS/RDS`, `AWS/EC2`. In RPC v2 CBOR, JSON 1.0 and the query protocol. 19 operations |
+| CloudWatch | `PutMetricData` (values, value lists, statistic sets), `GetMetricStatistics`, `GetMetricData` with percentiles and metric math, `ListMetrics`; metric alarms evaluated for real (datapoints to alarm, missing data treated four ways, `SetAlarmState`), their history, tags; dashboards. ferrocloud's own metrics: requests, errors and latency per service and operation, `AWS/S3`, `AWS/SQS`, `AWS/DynamoDB`, `AWS/RDS`, `AWS/EC2`, `AWS/Lambda`. In RPC v2 CBOR, JSON 1.0 and the query protocol. 19 operations |
+| CloudWatch Logs | Log groups and streams; `PutLogEvents` with AWS's checks (order, too old, too new, retention), `GetLogEvents` both ways with tokens, `FilterLogEvents` with filter patterns (terms, `?`, `-`, quoted text, JSON conditions, space-separated fields), so `aws logs tail` and `--follow` work; Insights queries (`fields`, `filter`, `stats` by `bin()` and fields, `sort`, `limit`, `display`); metric filters writing to CloudWatch; retention that deletes; tags. Subscription filters, data protection and anomaly detection aren't here. In JSON 1.1 and CBOR. 28 operations |
+| Lambda | Functions from a .zip (inline or S3) or an image, run in AWS's runtime images as containers that call ferrocloud's runtime API, kept warm and used again; invoke (waiting, as an event with retries and destinations to SQS or Lambda, dry run) with errors, timeouts, throttles and `X-Amz-Log-Result` as AWS gives them; logs to CloudWatch Logs with `START`/`END`/`REPORT`; memory, timeouts, environment, layers in `/opt`, reserved concurrency, versions, aliases with weights, function URLs, tags, event invoke configs, the `Pending`/`Active` states. Permissions, VPC settings, provisioned concurrency, code signing and SnapStart kept, not enforced. Event source mappings aren't here yet. 47 operations |
 | EC2 | Instances as real Linux machines (Amazon Linux 2023, Ubuntu 24.04 and 22.04, Debian 12; x86_64 and arm64), each a container on its VPC's own network at its private address: run, describe, stop, start, reboot, terminate in AWS's states; the type's CPUs and memory; user data once; imported key pairs in the user's `authorized_keys`; the system log; protection, shutdown behaviour, status, credits, metadata options; root volumes; images, instance types and their offerings. Ports published from the TCP rules of the instance's security groups. The network: VPCs with each region's default VPC, subnets, security groups and rules, internet gateways, route tables, network ACLs, DHCP options, network interfaces, tags, zones and regions, with AWS's checks. Routes and network ACLs kept, not enforced. `CreateKeyPair`, Elastic IPs, launch templates, EBS volumes of their own, NAT gateways and spot instances aren't here. 65 operations |
 | RDS | DB instances as real PostgreSQL, MySQL and MariaDB servers in containers: create, describe, modify, stop, start, reboot, delete with a final snapshot; snapshots that copy the data volume, restore from them; master passwords managed in Secrets Manager; subnet and parameter groups (kept), tags, engine versions; the server's log (`DescribeDBLogFiles`, `DownloadDBLogFilePortion`). Clusters (Aurora), read replicas and proxies aren't here. 27 operations |
 
@@ -242,6 +245,27 @@ admin.rs: /_ferrocloud/…   console/: the web console's files, served by the pr
   replies written back), `metrics.rs`, `math.rs` (metric math),
   `alarms.rs` (evaluated every tick and before they're described),
   `dashboards.rs`, `records.rs`, `inventory.rs`.
+- `journal/`: log lines with no AWS in them. `records.rs` (groups,
+  streams, lines, metric filters and query runs in SQLite; AWS's checks
+  on what's put; retention), `pattern.rs` (filter patterns), `query.rs`
+  (the Insights language), `regex.rs` (a small regular expression engine
+  for both, so no dependency).
+- `logs/`: CloudWatch Logs over the journal: `groups.rs`, `events.rs`,
+  `queries.rs` (Insights and metric filters), `inventory.rs`.
+- `functions/`: code run on request in containers, with no AWS in it.
+  `runtime.rs` (the runtime API each environment calls: the next
+  request, its answer or error), `pool.rs` (environments: made for a
+  request when none is free, used again, timed out, cleared when idle,
+  at most so many at once, their output followed), `reach.rs` (how a
+  container reaches ferrocloud), `zip.rs` (reading .zip archives, with
+  `miniz_oxide` for deflate), `sha256.rs`.
+- `lambda/`: Lambda's REST API over the functions core. `wire.rs`
+  (routes), `records.rs`, `code.rs` (code kept by its digest, runtime
+  images), `functions.rs`, `settings.rs` (aliases, concurrency,
+  permissions, tags, event configs), `layers.rs`, `urls.rs` (function
+  URLs, served when a request's host is one), `invoke.rs` (a run, its
+  log lines and metrics), `worker.rs` (images pulled, events retried and
+  sent on), `inventory.rs`.
 - `rds/`: the query protocol over the databases core. `instances.rs`,
   `snapshots.rs`, `groups.rs` (subnet and parameter groups), `tags.rs`,
   `versions.rs`, `checks.rs` (identifiers, users, passwords as RDS checks
@@ -249,7 +273,7 @@ admin.rs: /_ferrocloud/…   console/: the web console's files, served by the pr
 
 ### Containers
 
-RDS and EC2 (and later Lambda, ECS, ElastiCache) run real things in
+RDS, EC2 and Lambda (and later ECS, ElastiCache) run real things in
 containers. How (issue #17):
 
 - **Docker's Engine API, spoken directly** with hyper's client: no
@@ -293,6 +317,17 @@ containers. How (issue #17):
   removed to free their range. Instances also join `ferrocloud`, by
   instance ID. Security groups' TCP rules from addresses (ranges of up
   to 20 ports) are published at launch; nothing else is filtered.
+- **A Lambda environment is a container** from AWS's runtime image for
+  the function (`public.ecr.aws/lambda/python:3.12`…), its code put in
+  `/var/task` and layers in `/opt` before it starts. Its entrypoint
+  asks the runtime API in `AWS_LAMBDA_RUNTIME_API` for requests: each
+  environment gets its own on a port of ferrocloud's, so the port says
+  which environment asks. Containers reach ferrocloud by name on the
+  `ferrocloud` network when it runs in a container, else at
+  `host.docker.internal`. An environment is kept warm ten minutes and
+  used again while the function is unchanged; a change replaces it.
+  What it prints is followed (`logs?follow`) and becomes the run's
+  lines in CloudWatch Logs. Environments go when ferrocloud stops.
 
 ### Data
 
@@ -550,7 +585,8 @@ S3, SQS, IAM, STS; Secrets Manager and SSM Parameter Store (0.9.0);
 DynamoDB and CloudWatch (0.10.0); CloudWatch's console pages (0.12.0);
 the container engine and RDS (0.13.0); RDS's console pages (0.14.0);
 the console in React with Cloudscape's components (0.15.0); EC2, its
-network and instances, with its console pages (0.16.0).
+network and instances, with its console pages (0.16.0); CloudWatch
+Logs and Lambda (0.17.0).
 
 ### Phase 1: data
 
@@ -573,8 +609,10 @@ network and instances, with its console pages (0.16.0).
   alarm actions through SNS once it's here, composite alarms, anomaly
   detection, and Monitoring tabs for the other services like DynamoDB's
   (0.11.0). Its console pages are done (0.12.0). Lambda comes after.
-- **CloudWatch Logs**: groups, streams, events, filters, Insights-style
-  queries kept simple; where Lambda and ECS write.
+- **CloudWatch Logs**: done in 0.17.0, on the journal core: groups,
+  streams, lines, filter patterns, Insights queries, metric filters;
+  where Lambda writes. Still to come: subscription filters (to Lambda,
+  once event sources are here), its console pages.
 - **CloudTrail**: every request kept as an event, `LookupEvents` with its
   attributes. In the console: Metrics, Dashboards, Alarms, Logs, Event
   history, and a Monitoring tab on each resource.
@@ -585,10 +623,11 @@ network and instances, with its console pages (0.16.0).
 
 - **Container engine access**: done in 0.13.0 (see "Containers").
   Phase 3 all builds on it.
-- **Lambda**: functions from zip or image, in the official runtime
-  images, run as containers kept warm; invoke (sync, async, with
-  retries and destinations), versions, aliases, environment, layers,
-  function URLs, logs to CloudWatch Logs.
+- **Lambda**: done in 0.17.0, on the functions core: functions from zip
+  or image, in the official runtime images, run as containers kept
+  warm; invoke (sync, async, with retries and destinations), versions,
+  aliases, environment, layers, function URLs, logs to CloudWatch Logs.
+  Still to come: response streaming, SnapStart, its console pages.
 - **Event sources for Lambda**: S3 notifications, SQS, DynamoDB Streams,
   Kinesis, SNS, EventBridge, the scheduler.
 - **API Gateway**: HTTP APIs (v2) and REST APIs (v1): routes, Lambda

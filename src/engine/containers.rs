@@ -18,6 +18,12 @@ pub struct Spec {
     pub labels: Vec<(String, String)>,
     /// The command, when not the image's own.
     pub command: Option<Vec<String>>,
+    /// What runs the command, when not the image's own.
+    pub entrypoint: Option<Vec<String>>,
+    /// The folder it starts in, when not the image's own.
+    pub workdir: Option<String>,
+    /// More names it can look up: `host.docker.internal:host-gateway`.
+    pub extra_hosts: Vec<String>,
     /// Ports it listens on, each published on the computer: on the given
     /// port, or on one the engine chooses.
     pub ports: Vec<(u16, Option<u16>)>,
@@ -99,6 +105,31 @@ impl Summary {
     }
 }
 
+/// A line the engine wrote with its time first,
+/// `2026-12-13T18:33:37.123456789Z text`, as (ms since 1970, text).
+fn stamped(line: &str) -> (u64, String) {
+    let now = || crate::clock::now_millis();
+    let Some((time, text)) = line.split_once(' ') else {
+        return (now(), line.to_owned());
+    };
+    let whole = time.get(..19).map(|t| format!("{t}Z"));
+    let Some(secs) = whole.as_deref().and_then(crate::clock::parse_date) else {
+        return (now(), line.to_owned());
+    };
+    let fraction: String = time
+        .get(20..)
+        .unwrap_or_default()
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .chain(std::iter::repeat('0'))
+        .take(3)
+        .collect();
+    (
+        secs * 1000 + fraction.parse::<u64>().unwrap_or(0),
+        text.trim_end_matches('\r').to_owned(),
+    )
+}
+
 impl Engine {
     /// Makes a container, not started yet; gives back its ID.
     pub async fn create(&self, spec: &Spec) -> Result<String, Problem> {
@@ -137,6 +168,15 @@ impl Engine {
         });
         if let Some(command) = &spec.command {
             body["Cmd"] = json!(command);
+        }
+        if let Some(entrypoint) = &spec.entrypoint {
+            body["Entrypoint"] = json!(entrypoint);
+        }
+        if let Some(workdir) = &spec.workdir {
+            body["WorkingDir"] = json!(workdir);
+        }
+        if !spec.extra_hosts.is_empty() {
+            body["HostConfig"]["ExtraHosts"] = json!(spec.extra_hosts);
         }
         if let Some(test) = &spec.health {
             // Every second at first, so it's ready as soon as it is.
@@ -329,6 +369,67 @@ impl Engine {
         self.call(Method::PUT, &path, Body::Tar(super::tar::archive(files)))
             .await
             .map(drop)
+    }
+
+    /// The same with each file's mode (name, bytes, mode), and folders
+    /// made as the names need them.
+    pub async fn put_files_with_modes(
+        &self,
+        id: &str,
+        dir: &str,
+        files: &[(&str, &[u8], u32)],
+    ) -> Result<(), Problem> {
+        let path = format!("/containers/{}/archive?path={}", encode(id), encode(dir));
+        self.call(
+            Method::PUT,
+            &path,
+            Body::Tar(super::tar::archive_with_modes(files)),
+        )
+        .await
+        .map(drop)
+    }
+
+    /// Calls `each` with every line it writes from now on, with the time
+    /// (ms since 1970) it was written, until it stops.
+    pub async fn follow(&self, id: &str, mut each: impl FnMut(u64, String)) -> Result<(), Problem> {
+        use http_body_util::BodyExt;
+        let path = format!(
+            "/containers/{}/logs?stdout=true&stderr=true&timestamps=true&follow=true",
+            encode(id)
+        );
+        let response = http::send(self.address(), Method::GET, &path, Body::Empty).await?;
+        let mut body = response.into_body();
+        let mut pending: Vec<u8> = Vec::new();
+        let mut text: Vec<u8> = Vec::new();
+        while let Some(frame) = body.frame().await {
+            let frame = frame.map_err(|e| Problem::Unreachable(e.to_string()))?;
+            let Some(data) = frame.data_ref() else {
+                continue;
+            };
+            pending.extend_from_slice(data);
+            // Frames of an 8-byte header (stream, 0, 0, 0, length) and
+            // the bytes, without a terminal.
+            while pending.len() >= 8 {
+                let length =
+                    u32::from_be_bytes([pending[4], pending[5], pending[6], pending[7]]) as usize;
+                if pending.len() < 8 + length {
+                    break;
+                }
+                text.extend_from_slice(&pending[8..8 + length]);
+                pending.drain(..8 + length);
+            }
+            while let Some(end) = text.iter().position(|&b| b == b'\n') {
+                let line: Vec<u8> = text.drain(..=end).collect();
+                let line = String::from_utf8_lossy(&line[..line.len() - 1]).into_owned();
+                let (at, line) = stamped(&line);
+                each(at, line);
+            }
+        }
+        if !text.is_empty() {
+            let (at, line) = stamped(&String::from_utf8_lossy(&text));
+            each(at, line);
+        }
+        Ok(())
     }
 
     /// Runs `command` in it, running; gives back how that went.

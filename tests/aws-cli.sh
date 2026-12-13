@@ -509,9 +509,117 @@ ec2 delete-internet-gateway --internet-gateway-id "$igw"
 ec2 delete-vpc --vpc-id "$vpc"
 fails_with InvalidVpcID.NotFound ec2 describe-vpcs --vpc-ids "$vpc"
 
+# CloudWatch Logs: a group with a stream and lines, read back, filtered
+# by pattern and counted by an Insights query.
+aws logs create-log-group --log-group-name /cli/app --tags team=core
+fails_with ResourceAlreadyExistsException aws logs create-log-group --log-group-name /cli/app
+aws logs put-retention-policy --log-group-name /cli/app --retention-in-days 7
+aws logs create-log-stream --log-group-name /cli/app --log-stream-name web
+now_ms=$(( $(date +%s) * 1000 ))
+lines_file=$(mktemp)
+cat > "$lines_file" <<EOF
+[{"timestamp": $now_ms, "message": "INFO started"},
+ {"timestamp": $((now_ms + 1)), "message": "ERROR disk full"},
+ {"timestamp": $((now_ms + 2)), "message": "{\"level\": \"error\", \"ms\": 12}"}]
+EOF
+aws logs put-log-events --log-group-name /cli/app --log-stream-name web --log-events "file://$lines_file" > /dev/null
+rm -f "$lines_file"
+gives '"retentionInDays": 7' aws logs describe-log-groups --log-group-name-prefix /cli/
+gives 'disk full' aws logs get-log-events --log-group-name /cli/app --log-stream-name web
+gives 'disk full' aws logs filter-log-events --log-group-name /cli/app --filter-pattern ERROR
+gives 'ms..: 12' aws logs filter-log-events --log-group-name /cli/app --filter-pattern '{ $.level = "error" }'
+query=$(aws logs start-query --log-group-name /cli/app --start-time $(( $(date +%s) - 600 )) \
+    --end-time $(( $(date +%s) + 60 )) --query-string 'filter @message like /ERROR|error/ | stats count(*) as errors by bin(1m)' \
+    --query queryId --output text)
+gives '"value": "2"' aws logs get-query-results --query-id "$query"
+fails_with MalformedQueryException aws logs start-query --log-group-name /cli/app --start-time 0 --end-time 1 \
+    --query-string 'nonsense here'
+if aws --version 2>&1 | grep -q '^aws-cli/2'; then
+    gives 'disk full' aws logs tail /cli/app --since 10m
+fi
+aws logs delete-log-group --log-group-name /cli/app
+fails_with ResourceNotFoundException aws logs describe-log-streams --log-group-name /cli/app
+
+# Lambda: a Python and a Node.js function that really run, in AWS's
+# runtime images, with their output in CloudWatch Logs; versions, an
+# alias, a URL, and events sent on to SQS. (Needs a container engine.)
+fails_with ResourceNotFoundException aws lambda get-function --function-name nope
+fn_dir=$(mktemp -d)
+cat > "$fn_dir/app.py" <<'EOF'
+import json
+print("loading")
+def handler(event, context):
+    print("got", json.dumps(event))
+    if event.get("fail"):
+        raise ValueError("asked to fail")
+    return {"hello": event.get("name"), "fn": context.function_name}
+EOF
+cat > "$fn_dir/index.js" <<'EOF'
+exports.handler = async (event) => {
+  console.log("node got", JSON.stringify(event));
+  if (event.rawPath !== undefined) return { statusCode: 201, body: "hi from " + event.rawPath };
+  return { sum: (event.a || 0) + (event.b || 0) };
+};
+EOF
+python3 - "$fn_dir" <<'EOF'
+import sys, zipfile
+d = sys.argv[1]
+for name, file in [("py.zip", "app.py"), ("node.zip", "index.js")]:
+    with zipfile.ZipFile(f"{d}/{name}", "w") as z:
+        z.write(f"{d}/{file}", file)
+EOF
+# Version 2 of the CLI reads --payload as base64 unless told otherwise.
+invoke() {
+    if aws --version 2>&1 | grep -q '^aws-cli/2'; then
+        aws lambda invoke --cli-binary-format raw-in-base64-out "$@"
+    else
+        aws lambda invoke "$@"
+    fi
+}
+role=arn:aws:iam::000000000000:role/cli-role
+if output=$(aws lambda create-function --function-name cli-py --runtime python3.12 --handler app.handler \
+    --role "$role" --zip-file "fileb://$fn_dir/py.zip" --timeout 10 2>&1); then
+    aws lambda wait function-active-v2 --function-name cli-py
+    invoke --function-name cli-py --payload '{"name":"cli"}' \
+        --log-type Tail --query LogResult --output text "$fn_dir/out.json" | base64 -d > "$fn_dir/tail.txt"
+    gives '"hello": "cli"' cat "$fn_dir/out.json"
+    gives 'got {"name": "cli"}' cat "$fn_dir/tail.txt"
+    gives Unhandled invoke --function-name cli-py --payload '{"fail":true}' "$fn_dir/out.json"
+    gives 'asked to fail' cat "$fn_dir/out.json"
+    gives 'REPORT RequestId' aws logs filter-log-events --log-group-name /aws/lambda/cli-py
+    gives 'loading' aws logs filter-log-events --log-group-name /aws/lambda/cli-py --filter-pattern loading
+
+    aws lambda create-function --function-name cli-node --runtime nodejs20.x --handler index.handler \
+        --role "$role" --zip-file "fileb://$fn_dir/node.zip" --publish > /dev/null
+    aws lambda wait function-active-v2 --function-name cli-node
+    invoke --function-name cli-node --payload '{"a":2,"b":40}' "$fn_dir/out.json" > /dev/null
+    gives '"sum":42' cat "$fn_dir/out.json"
+    gives '"1"' aws lambda list-versions-by-function --function-name cli-node --query 'Versions[1].Version'
+    aws lambda create-alias --function-name cli-node --name live --function-version 1 > /dev/null
+    gives '"1"' invoke --function-name cli-node:live "$fn_dir/out.json" --query ExecutedVersion
+    url=$(aws lambda create-function-url-config --function-name cli-node --auth-type NONE --query FunctionUrl --output text)
+    gives 'hi from /a/b' curl -sS "${url}a/b"
+
+    aws sqs --endpoint-url "$AWS_ENDPOINT_URL" create-queue --queue-name cli-done > /dev/null
+    aws lambda put-function-event-invoke-config --function-name cli-py --maximum-retry-attempts 0 \
+        --destination-config '{"OnFailure":{"Destination":"arn:aws:sqs:us-east-1:000000000000:cli-done"}}' > /dev/null
+    gives 202 invoke --function-name cli-py --invocation-type Event --payload '{"fail":true}' "$fn_dir/out.json"
+    gives RetriesExhausted aws sqs --endpoint-url "$AWS_ENDPOINT_URL" receive-message --queue-url "$AWS_ENDPOINT_URL/000000000000/cli-done" \
+        --wait-time-seconds 20
+    aws sqs --endpoint-url "$AWS_ENDPOINT_URL" delete-queue --queue-url "$AWS_ENDPOINT_URL/000000000000/cli-done"
+    aws lambda delete-function --function-name cli-py > /dev/null
+    aws lambda delete-function --function-name cli-node > /dev/null
+    aws logs delete-log-group --log-group-name /aws/lambda/cli-py
+    aws logs delete-log-group --log-group-name /aws/lambda/cli-node
+else
+    gives ContainerEngineUnavailable echo "$output"
+    echo "skipped: Lambda's functions (no container engine)"
+fi
+fails_with ResourceNotFoundException aws lambda get-function --function-name cli-py
+rm -rf "$fn_dir"
+
 # Services that aren't here yet: each protocol's "not supported" error
 # reaches the CLI in a form it understands, naming the service.
 fails_with "UnknownOperationException.*the service 'kinesis'" aws kinesis list-streams
-fails_with "the service 'lambda'" aws lambda list-functions
 
 echo "all good"

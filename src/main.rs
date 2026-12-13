@@ -243,6 +243,14 @@ async fn run(options: Options) -> ExitCode {
         }
     }
     serve(listener, app.clone(), stopped()).await;
+    let stopping: Vec<_> = app
+        .registry
+        .services()
+        .iter()
+        .filter_map(|s| s.stop())
+        .collect();
+    // A stopped container gets a few seconds, so this takes at most three.
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(3), join_all(stopping)).await;
     // Straight out, without waiting for open connections (the request
     // feed never ends): a container being stopped gets a few seconds.
     app.store.clean_up();
@@ -297,5 +305,13 @@ async fn main() -> ExitCode {
     match options.command {
         Command::Serve | Command::Start => run(options).await,
         Command::Status | Command::Open | Command::Reset | Command::Check => ask(&options),
+    }
+}
+
+/// Waits for all of them.
+async fn join_all(all: Vec<ferrocloud::service::Worker>) {
+    let tasks: Vec<_> = all.into_iter().map(tokio::spawn).collect();
+    for task in tasks {
+        let _ = task.await;
     }
 }
