@@ -149,8 +149,20 @@ impl hyper::body::Body for Body {
     }
 }
 
+/// The port this program serves on, for what it tells containers to
+/// call (a Lambda function's `AWS_ENDPOINT_URL`).
+static PORT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(crate::DEFAULT_PORT);
+
+/// The port requests come to.
+pub fn port() -> u16 {
+    PORT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Serves requests on `listener` until `stop` completes.
 pub async fn serve(listener: TcpListener, app: Arc<App>, stop: impl Future<Output = ()>) {
+    if let Ok(address) = listener.local_addr() {
+        PORT.store(address.port(), std::sync::atomic::Ordering::Relaxed);
+    }
     let mut stop = std::pin::pin!(stop);
     let ticker = tokio::spawn(tick(app.clone()));
     // Each service's own work, for as long as this serves.

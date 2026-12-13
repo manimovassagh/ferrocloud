@@ -76,7 +76,9 @@ Options: `--port` (default 4566), `--host`, `--data <dir>`, `--ephemeral`
 | DynamoDB | Tables with partition and sort keys; conditions, update expressions, projections; queries and scans with filters and paging; global and local secondary indexes; batches; transactions that happen whole or not at all; TTL; tags. Numbers are exact decimals, as on AWS |
 | RDS | Real database servers: PostgreSQL (13 to 18), MySQL (8.0, 8.4) and MariaDB (10.6 to 11.8), each in its own container, that your app and `psql` or `mysql` sign in to with the master user and password. Create, describe, modify (password, port, settings kept), stop, start, reboot, delete (with a final snapshot or deletion protection); snapshots that copy the data, and restoring from them; the server's log; the master password kept in Secrets Manager when asked (`--manage-master-user-password`); subnet and parameter groups, tags, `DescribeDBEngineVersions`. The statuses SDK waiters poll for, in AWS's order. Metrics in `AWS/RDS` (CPU, memory, connections, network, size), measured from the server. Needs a container engine (below) |
 | EC2 | Instances that are real Linux machines: Amazon Linux 2023, Ubuntu 24.04 and 22.04, and Debian 12 (x86_64 and arm64), each in its own container on its VPC's network at its private address, so instances in a VPC reach each other. Run (up to 20 at once, idempotent with a client token), describe, stop, start, reboot and terminate, with the states and codes SDK waiters poll for in AWS's order; the instance type's CPUs and memory, changed while stopped; user data run once at the first boot; key pairs imported from `ssh-keygen` (the user's `authorized_keys`); the system log (`GetConsoleOutput`); termination and stop protection, the shutdown behaviour, instance status, credit specifications, metadata options; root volumes; `DescribeImages` and `DescribeInstanceTypes`. TCP rules from addresses in an instance's security groups publish those ports on this computer. The network around them: VPCs (each region has its default VPC, with subnets in three zones and an internet gateway), subnets, security groups and their rules, internet gateways, route tables and routes, network ACLs, DHCP options, network interfaces, tags, Availability Zones and regions, with AWS's checks (ranges inside their VPC and not overlapping, what can't be deleted while it's used), filters and pages. Routes and network ACLs are kept, not enforced. Metrics in `AWS/EC2` (CPU, network, disk). Needs a container engine (below) |
-| CloudWatch | Custom metrics (`PutMetricData` with values, value lists or statistic sets), `GetMetricStatistics` and `GetMetricData` with percentiles and metric math (`+ - * /`, `SUM`, `AVG`, `MIN`, `MAX`, `ABS`, `METRICS()`); `ListMetrics`; alarms that are really evaluated against the data (OK, ALARM, INSUFFICIENT_DATA; datapoints to alarm, missing data), with history and tags; dashboards. ferrocloud publishes metrics of its own: requests, errors and latency for every service and operation, per resource (a bucket, a queue, a table: dimension `Resource`), and `AWS/S3`, `AWS/SQS`, `AWS/DynamoDB`, `AWS/RDS` and `AWS/EC2` metrics. Kept for 15 days |
+| CloudWatch | Custom metrics (`PutMetricData` with values, value lists or statistic sets), `GetMetricStatistics` and `GetMetricData` with percentiles and metric math (`+ - * /`, `SUM`, `AVG`, `MIN`, `MAX`, `ABS`, `METRICS()`); `ListMetrics`; alarms that are really evaluated against the data (OK, ALARM, INSUFFICIENT_DATA; datapoints to alarm, missing data), with history and tags; dashboards. ferrocloud publishes metrics of its own: requests, errors and latency for every service and operation, per resource (a bucket, a queue, a table: dimension `Resource`), and `AWS/S3`, `AWS/SQS`, `AWS/DynamoDB`, `AWS/RDS`, `AWS/EC2` and `AWS/Lambda` metrics. Kept for 15 days |
+| CloudWatch Logs | Log groups and streams, lines put and read back (`GetLogEvents` both ways, with tokens), `aws logs tail` and `--follow`; filter patterns (terms, `?any`, `-none`, quoted text, JSON conditions like `{ $.status >= 500 && $.path = "/api*" }`, and space-separated fields); Logs Insights queries (`fields`, `filter` with `like /regex/`, `stats` with `count`, `sum`, `avg`, `min`, `max` and `count_distinct` `by bin(1m)` and fields, `sort`, `limit`, `display`); metric filters that write to CloudWatch; retention that really deletes old lines; tags; AWS's rules for what `PutLogEvents` refuses (lines out of order, too old, too new). Lambda's output lands here |
+| Lambda | Functions that really run, in AWS's own runtime images (Python, Node.js, Java, .NET, Ruby, and `provided` for Go and Rust) or your container image: from a .zip (in the request or in S3) or an image. Invoke and wait for the answer (with `--log-type Tail`), as an event (retried as its settings say, then sent on to an SQS queue or another function, or a dead-letter queue), or a dry run; errors and timeouts as AWS reports them. Each run's lines go to CloudWatch Logs (`/aws/lambda/<name>`) with `START`, `END` and `REPORT`; warm environments are used again and cold starts show `Init Duration`. Memory, timeouts, environment variables, layers in `/opt`, reserved concurrency (with throttling), versions, aliases with weights, function URLs served on ferrocloud's own port, tags, and the `Pending` to `Active` states SDK waiters poll for. Code inside reaches ferrocloud through `AWS_ENDPOINT_URL`. Permissions, VPC settings and provisioned concurrency are kept, not enforced. Metrics in `AWS/Lambda`. Needs a container engine (below) |
 
 IAM keeps what you create and gives it back; it doesn't enforce it. Every
 request is allowed, whatever the policies say. Encryption settings (KMS
@@ -84,9 +86,10 @@ keys) are kept the same way: values are stored as given. Alarm actions
 are kept, but nothing is sent until SNS is here; the alarm's history
 says so.
 
-### RDS and EC2 need a container engine
+### RDS, EC2 and Lambda need a container engine
 
-RDS starts real servers, and EC2 real machines, through Docker's API (or
+RDS starts real servers, EC2 real machines and Lambda your functions,
+through Docker's API (or
 any engine that speaks it: Podman, Colima, Rancher Desktop, Ferrodock).
 `ferrocloud start`
 finds the engine on its own (`DOCKER_HOST`, or the usual sockets). In a
@@ -107,7 +110,7 @@ container, join the `ferrocloud` network and use `<identifier>:<engine's
 port>` (`shop:5432`). Data lives in a volume per database, so it
 survives restarts; deleting the database or `ferrocloud reset` removes
 it. Pass `--endpoint-url` to version 1 of the CLI: it ignores
-`AWS_ENDPOINT_URL` for RDS and EC2.
+`AWS_ENDPOINT_URL` for RDS, EC2 and Lambda.
 
 An EC2 instance is a container running the image's operating system,
 with no kernel of its own and no systemd:
@@ -131,11 +134,31 @@ other containers reach them by instance ID. Stopping keeps an instance's
 disk; terminating deletes it. ferrocloud doesn't make key pairs
 (`CreateKeyPair`): make one with `ssh-keygen` and import it.
 
+A Lambda function runs in AWS's official image for its runtime, which
+is pulled the first time (the function is `Pending` until then):
+
+```bash
+zip fn.zip app.py
+aws lambda create-function --function-name hello --runtime python3.12 --handler app.handler \
+    --role arn:aws:iam::000000000000:role/any --zip-file fileb://fn.zip
+aws lambda wait function-active-v2 --function-name hello
+aws lambda invoke --function-name hello --payload '{"name":"me"}' --cli-binary-format raw-in-base64-out out.json
+aws logs tail /aws/lambda/hello --follow
+```
+
+Each environment is a container (`ferrocloud-lambda-…`) that asks
+ferrocloud's runtime API for requests, as on AWS. It's kept warm for ten
+minutes and used again; a change to the function replaces it. The code
+in it calls ferrocloud's APIs through `AWS_ENDPOINT_URL`, with dummy
+credentials. A function URL is `http://<id>.lambda-url.<region>.localhost:4566/`.
+
 | Variable | What it does |
 | --- | --- |
 | `DOCKER_HOST` | The engine: `unix:///path`, `npipe:////./pipe/name` or `tcp://host:port` |
 | `FERROCLOUD_IMAGE_REGISTRY` | Where database and instance images come from, such as a mirror (`mirror.gcr.io/library`). Docker Hub when not set |
 | `FERROCLOUD_DATABASE_HOST` | The host endpoints name, `localhost` when not set |
+| `FERROCLOUD_LAMBDA_REGISTRY` | What goes before a runtime image's name (`python:3.12`): `public.ecr.aws/lambda/` when not set, or `docker.io/amazon/aws-lambda-` for the same images on Docker Hub |
+| `FERROCLOUD_HOST_FOR_CONTAINERS` | How a function's container reaches ferrocloud, when it can't on its own: `host.docker.internal` on a computer, `ferrocloud` in a container |
 
 ## The web console
 
@@ -260,9 +283,9 @@ Under `/_ferrocloud/`, for the console and for scripts:
 
 ## What's next
 
-About 25 services in phases: KMS; SNS, EventBridge, CloudWatch
-Logs, CloudTrail and SES; Lambda, API Gateway, ECR, ECS and load
-balancers that really run your code and forward your requests; then
+About 25 services in phases: KMS; SNS, EventBridge, CloudTrail and
+SES; API Gateway, ECR, ECS and load balancers that really run your code
+and forward your requests (Lambda is here); then
 ElastiCache, Route 53, ACM, Step Functions, Kinesis and Cognito. Each service gets a Monitoring tab like DynamoDB's. See [DESIGN.md](DESIGN.md) for the
 design and the roadmap, and the issues for the plan.
 
