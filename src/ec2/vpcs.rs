@@ -172,7 +172,10 @@ pub fn delete(ctx: &Ctx) -> Result<Value, Fault> {
         return Err(blocked("an internet gateway"));
     }
     let groups = ctx.all(&SECURITY_GROUP)?;
-    if groups.iter().any(|g| of_vpc(g) && g["groupName"] != "default") {
+    if groups
+        .iter()
+        .any(|g| of_vpc(g) && g["groupName"] != "default")
+    {
         return Err(blocked("security groups"));
     }
     let tables = ctx.all(&ROUTE_TABLE)?;
@@ -244,7 +247,10 @@ pub fn describe_dhcp_options(ctx: &Ctx) -> Result<Value, Fault> {
         ctx,
         &DHCP_OPTIONS,
         "DhcpOptionsId",
-        &[("key", "dhcpConfiguration.key"), ("value", "dhcpConfiguration.value.value")],
+        &[
+            ("key", "dhcpConfiguration.key"),
+            ("value", "dhcpConfiguration.value.value"),
+        ],
         |options| options,
     )
 }

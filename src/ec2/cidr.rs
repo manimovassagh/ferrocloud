@@ -49,7 +49,10 @@ impl Cidr {
 }
 
 pub fn parse_address(text: &str) -> Option<u32> {
-    let parts: Vec<u8> = text.split('.').map(|p| p.parse().ok()).collect::<Option<_>>()?;
+    let parts: Vec<u8> = text
+        .split('.')
+        .map(|p| p.parse().ok())
+        .collect::<Option<_>>()?;
     let [a, b, c, d] = parts[..] else { return None };
     Some(u32::from_be_bytes([a, b, c, d]))
 }

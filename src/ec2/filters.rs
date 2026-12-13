@@ -134,8 +134,14 @@ mod tests {
         assert!(yes(&[filter("attachment.vpc-id", &["vpc-2", "vpc-1"])]));
         assert!(!yes(&[filter("attachment.vpc-id", &["vpc-2"])]));
         assert!(yes(&[filter("tag:Name", &["main-*"])]));
-        assert!(yes(&[filter("tag-key", &["Name"]), filter("internet-gateway-id", &["igw-1"])]));
-        assert!(!yes(&[filter("tag:Name", &["main-gw"]), filter("tag-value", &["other"])]));
+        assert!(yes(&[
+            filter("tag-key", &["Name"]),
+            filter("internet-gateway-id", &["igw-1"])
+        ]));
+        assert!(!yes(&[
+            filter("tag:Name", &["main-gw"]),
+            filter("tag-value", &["other"])
+        ]));
         assert!(yes(&[filter("default", &["true"])]));
         assert!(yes(&[filter("isDefault", &["true"])]));
         assert!(!yes(&[filter("no-such-field", &["x"])]));
@@ -143,7 +149,10 @@ mod tests {
 
     #[test]
     fn globs() {
-        assert!(glob("al2023-ami-*-x86_64", "al2023-ami-2023.6-kernel-6.1-x86_64"));
+        assert!(glob(
+            "al2023-ami-*-x86_64",
+            "al2023-ami-2023.6-kernel-6.1-x86_64"
+        ));
         assert!(glob("a?c", "abc"));
         assert!(glob("*", ""));
         assert!(!glob("a*b", "acd"));

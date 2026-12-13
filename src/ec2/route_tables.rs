@@ -4,7 +4,10 @@
 use serde_json::{Value, json};
 
 use super::cidr::Cidr;
-use super::{Ctx, INTERNET_GATEWAY, ROUTE_TABLE, SUBNET, VPC, describe as describe_kind, done, in_use, invalid, records};
+use super::{
+    Ctx, INTERNET_GATEWAY, ROUTE_TABLE, SUBNET, VPC, describe as describe_kind, done, in_use,
+    invalid, records,
+};
 use crate::ACCOUNT;
 use crate::protocol::Fault;
 
@@ -68,7 +71,10 @@ pub fn is_main(table: &Value) -> bool {
 }
 
 fn associations(table: &Value) -> Vec<Value> {
-    table["associationSet"].as_array().cloned().unwrap_or_default()
+    table["associationSet"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
 }
 
 /// A VPC's main route table.
@@ -96,7 +102,10 @@ pub fn forget_subnet(ctx: &Ctx, subnet_id: &str) -> Result<(), Fault> {
         let before = list.len();
         list.retain(|a| a["subnetId"] != subnet_id);
         if list.len() != before {
-            let id = table["routeTableId"].as_str().unwrap_or_default().to_owned();
+            let id = table["routeTableId"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
             ctx.put(&id, &table)?;
         }
     }
@@ -154,7 +163,9 @@ pub fn create_route(ctx: &Ctx, replace: bool) -> Result<Value, Fault> {
     });
     match (existing, replace) {
         (Some(i), _) if routes[i]["gatewayId"] == "local" => {
-            return Err(invalid(format!("cannot replace or create the local route {dest}")));
+            return Err(invalid(format!(
+                "cannot replace or create the local route {dest}"
+            )));
         }
         (Some(_), false) => {
             return Err(Fault::bad_request(
@@ -205,7 +216,9 @@ pub fn delete_route(ctx: &Ctx) -> Result<Value, Fault> {
         return Err(no_route(id, dest));
     };
     if routes[i]["gatewayId"] == "local" {
-        return Err(invalid(format!("cannot remove local route {dest} in route table {id}")));
+        return Err(invalid(format!(
+            "cannot remove local route {dest} in route table {id}"
+        )));
     }
     routes.remove(i);
     ctx.put(id, &table)?;
@@ -244,7 +257,9 @@ pub fn associate(ctx: &Ctx) -> Result<Value, Fault> {
     if taken {
         return Err(Fault::bad_request(
             "Resource.AlreadyAssociated",
-            format!("the specified association for route table {id} conflicts with an existing association"),
+            format!(
+                "the specified association for route table {id} conflicts with an existing association"
+            ),
         ));
     }
     let association_id = records::new_id("rtbassoc");
@@ -290,7 +305,10 @@ pub fn disassociate(ctx: &Ctx) -> Result<Value, Fault> {
             "cannot disassociate the main route table association {association_id}"
         )));
     }
-    let id = table["routeTableId"].as_str().unwrap_or_default().to_owned();
+    let id = table["routeTableId"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
     if let Some(list) = table["associationSet"].as_array_mut() {
         list.remove(i);
     }
@@ -310,7 +328,10 @@ pub fn replace_association(ctx: &Ctx) -> Result<Value, Fault> {
             "Route table {new_id} belongs to a different network"
         )));
     }
-    let old_id = table["routeTableId"].as_str().unwrap_or_default().to_owned();
+    let old_id = table["routeTableId"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
     let mut association = table["associationSet"][i].clone();
     let fresh = records::new_id("rtbassoc");
     association["routeTableAssociationId"] = json!(fresh);

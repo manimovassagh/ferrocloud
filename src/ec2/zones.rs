@@ -169,8 +169,14 @@ mod tests {
         );
         assert_eq!(zones("ap-southeast-2")[2].1, "apse2-az3");
         assert_eq!(zones("eu-central-1")[1].1, "euc1-az2");
-        assert_eq!(zone_id("us-east-1", "us-east-1b").as_deref(), Some("use1-az2"));
+        assert_eq!(
+            zone_id("us-east-1", "us-east-1b").as_deref(),
+            Some("use1-az2")
+        );
         assert_eq!(zone_id("us-east-1", "us-east-1z"), None);
-        assert_eq!(zone_name("eu-west-1", "euw1-az3").as_deref(), Some("eu-west-1c"));
+        assert_eq!(
+            zone_name("eu-west-1", "euw1-az3").as_deref(),
+            Some("eu-west-1c")
+        );
     }
 }

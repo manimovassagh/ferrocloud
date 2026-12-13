@@ -258,7 +258,10 @@ fn page(ctx: &Ctx, items: Vec<Value>) -> Result<(Vec<Value>, Option<String>), Fa
         .unwrap_or(usize::MAX);
     let end = start.saturating_add(size).min(items.len());
     let next = (end < items.len()).then(|| end.to_string());
-    Ok((items.into_iter().skip(start).take(end - start).collect(), next))
+    Ok((
+        items.into_iter().skip(start).take(end - start).collect(),
+        next,
+    ))
 }
 
 impl Service for Ec2 {
@@ -375,7 +378,10 @@ fn run(action: &str, ctx: &Ctx) -> Result<Value, Fault> {
             ctx,
             &NETWORK_INTERFACE,
             "NetworkInterfaceId",
-            &[("group-id", "groupSet.groupId"), ("attachment.instance-id", "attachment.instanceId")],
+            &[
+                ("group-id", "groupSet.groupId"),
+                ("attachment.instance-id", "attachment.instanceId"),
+            ],
             |eni| eni,
         ),
         "CreateSubnet" => subnets::create(ctx),

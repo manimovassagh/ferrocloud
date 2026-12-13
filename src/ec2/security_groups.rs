@@ -9,17 +9,42 @@ use serde_json::{Map, Value, json};
 
 use super::cidr::Cidr;
 use super::input::Fields;
-use super::{Ctx, SECURITY_GROUP, VPC, defaults, done, filters, invalid, not_found, page, records, tag_set};
+use super::{
+    Ctx, SECURITY_GROUP, VPC, defaults, done, filters, invalid, not_found, page, records, tag_set,
+};
 use crate::ACCOUNT;
 use crate::protocol::Fault;
 
 /// The default group every VPC comes with: in from itself, out anywhere.
 pub fn make_default(ctx: &Ctx, vpc_id: &str) -> Result<Value, Fault> {
     let id = records::new_id("sg");
-    let mut group = group(ctx, &id, "default", "default VPC security group", vpc_id, json!([]));
+    let mut group = group(
+        ctx,
+        &id,
+        "default",
+        "default VPC security group",
+        vpc_id,
+        json!([]),
+    );
     group["_rules"] = json!([
-        rule(false, "-1", -1, -1, Peer::Group(id.clone()), None, json!([])),
-        rule(true, "-1", -1, -1, Peer::V4("0.0.0.0/0".into()), None, json!([])),
+        rule(
+            false,
+            "-1",
+            -1,
+            -1,
+            Peer::Group(id.clone()),
+            None,
+            json!([])
+        ),
+        rule(
+            true,
+            "-1",
+            -1,
+            -1,
+            Peer::V4("0.0.0.0/0".into()),
+            None,
+            json!([])
+        ),
     ]);
     ctx.add(&SECURITY_GROUP, &id, &group)?;
     Ok(group)
@@ -86,7 +111,9 @@ fn peer_of(rule: &Value) -> Option<Peer> {
     if let Some(g) = rule["referencedGroupInfo"]["groupId"].as_str() {
         return Some(Peer::Group(g.to_owned()));
     }
-    rule["prefixListId"].as_str().map(|p| Peer::PrefixList(p.to_owned()))
+    rule["prefixListId"]
+        .as_str()
+        .map(|p| Peer::PrefixList(p.to_owned()))
 }
 
 /// Whether two rules are the same rule: same direction, protocol, ports
@@ -198,10 +225,15 @@ pub fn create(ctx: &Ctx) -> Result<Value, Fault> {
         return Err(invalid("Group names may not be in the format sg-*."));
     }
     if name.len() > 255 || description.len() > 255 {
-        return Err(invalid("Group names and descriptions may be at most 255 characters"));
+        return Err(invalid(
+            "Group names and descriptions may be at most 255 characters",
+        ));
     }
     let vpc_id = match ctx.fields.get("VpcId") {
-        Some(id) => ctx.find(&VPC, id)?["vpcId"].as_str().unwrap_or(id).to_owned(),
+        Some(id) => ctx.find(&VPC, id)?["vpcId"]
+            .as_str()
+            .unwrap_or(id)
+            .to_owned(),
         None => defaults::default_vpc_id(ctx)?.ok_or_else(|| {
             Fault::bad_request("VPCIdNotSpecified", "No default VPC for this user")
         })?,
@@ -219,7 +251,15 @@ pub fn create(ctx: &Ctx) -> Result<Value, Fault> {
     let id = records::new_id("sg");
     let tags = ctx.new_tags(&SECURITY_GROUP);
     let mut new = group(ctx, &id, name, description, &vpc_id, tags.clone());
-    new["_rules"] = json!([rule(true, "-1", -1, -1, Peer::V4("0.0.0.0/0".into()), None, json!([]))]);
+    new["_rules"] = json!([rule(
+        true,
+        "-1",
+        -1,
+        -1,
+        Peer::V4("0.0.0.0/0".into()),
+        None,
+        json!([])
+    )]);
     ctx.add(&SECURITY_GROUP, &id, &new)?;
     Ok(json!({
         "groupId": id,
@@ -232,10 +272,16 @@ pub fn describe(ctx: &Ctx) -> Result<Value, Fault> {
     let ids = ctx.fields.values("GroupId");
     let names = ctx.fields.values("GroupName");
     let all = ctx.all(&SECURITY_GROUP)?;
-    if let Some(missing) = ids.iter().find(|id| !all.iter().any(|g| g["groupId"] == **id)) {
+    if let Some(missing) = ids
+        .iter()
+        .find(|id| !all.iter().any(|g| g["groupId"] == **id))
+    {
         return Err(not_found(&SECURITY_GROUP, missing));
     }
-    if let Some(missing) = names.iter().find(|n| !all.iter().any(|g| g["groupName"] == **n)) {
+    if let Some(missing) = names
+        .iter()
+        .find(|n| !all.iter().any(|g| g["groupName"] == **n))
+    {
         let vpc = defaults::default_vpc_id(ctx)?.unwrap_or_default();
         return Err(Fault::bad_request(
             "InvalidGroup.NotFound",
@@ -246,16 +292,31 @@ pub fn describe(ctx: &Ctx) -> Result<Value, Fault> {
     let aliases = [
         ("description", "groupDescription"),
         ("ip-permission.cidr", "ipPermissions.ipRanges.cidrIp"),
-        ("ip-permission.ipv6-cidr", "ipPermissions.ipv6Ranges.cidrIpv6"),
+        (
+            "ip-permission.ipv6-cidr",
+            "ipPermissions.ipv6Ranges.cidrIpv6",
+        ),
         ("ip-permission.from-port", "ipPermissions.fromPort"),
         ("ip-permission.to-port", "ipPermissions.toPort"),
         ("ip-permission.protocol", "ipPermissions.ipProtocol"),
         ("ip-permission.group-id", "ipPermissions.groups.groupId"),
-        ("egress.ip-permission.cidr", "ipPermissionsEgress.ipRanges.cidrIp"),
-        ("egress.ip-permission.from-port", "ipPermissionsEgress.fromPort"),
+        (
+            "egress.ip-permission.cidr",
+            "ipPermissionsEgress.ipRanges.cidrIp",
+        ),
+        (
+            "egress.ip-permission.from-port",
+            "ipPermissionsEgress.fromPort",
+        ),
         ("egress.ip-permission.to-port", "ipPermissionsEgress.toPort"),
-        ("egress.ip-permission.protocol", "ipPermissionsEgress.ipProtocol"),
-        ("egress.ip-permission.group-id", "ipPermissionsEgress.groups.groupId"),
+        (
+            "egress.ip-permission.protocol",
+            "ipPermissionsEgress.ipProtocol",
+        ),
+        (
+            "egress.ip-permission.group-id",
+            "ipPermissionsEgress.groups.groupId",
+        ),
     ];
     let matching: Vec<Value> = all
         .into_iter()
@@ -286,7 +347,9 @@ pub fn delete(ctx: &Ctx) -> Result<Value, Fault> {
                 .any(|r| r["referencedGroupInfo"]["groupId"] == id.as_str())
     });
     if referenced {
-        return Err(super::in_use(format!("resource {id} has a dependent object")));
+        return Err(super::in_use(format!(
+            "resource {id} has a dependent object"
+        )));
     }
     ctx.remove(&id)?;
     Ok(json!({"return": true, "groupId": id}))
@@ -307,13 +370,23 @@ fn asked_rules(ctx: &Ctx, group_id: &str, egress: bool) -> Result<Vec<Value>, Fa
         for range in permission.list("IpRanges") {
             let cidr = range.required("CidrIp")?;
             check_cidr(cidr)?;
-            peers.push((Peer::V4(cidr.to_owned()), range.get("Description").map(str::to_owned)));
+            peers.push((
+                Peer::V4(cidr.to_owned()),
+                range.get("Description").map(str::to_owned),
+            ));
         }
         for range in permission.list("Ipv6Ranges") {
             let cidr = range.required("CidrIpv6")?;
-            peers.push((Peer::V6(cidr.to_owned()), range.get("Description").map(str::to_owned)));
+            peers.push((
+                Peer::V6(cidr.to_owned()),
+                range.get("Description").map(str::to_owned),
+            ));
         }
-        for pair in permission.list("Groups").into_iter().chain(permission.list("UserIdGroupPairs")) {
+        for pair in permission
+            .list("Groups")
+            .into_iter()
+            .chain(permission.list("UserIdGroupPairs"))
+        {
             let id = match (pair.get("GroupId"), pair.get("GroupName")) {
                 (Some(id), _) => ctx.find(&SECURITY_GROUP, id)?["groupId"].clone(),
                 (None, Some(name)) => {
@@ -331,7 +404,10 @@ fn asked_rules(ctx: &Ctx, group_id: &str, egress: bool) -> Result<Vec<Value>, Fa
         }
         for list in permission.list("PrefixListIds") {
             let id = list.required("PrefixListId")?;
-            peers.push((Peer::PrefixList(id.to_owned()), list.get("Description").map(str::to_owned)));
+            peers.push((
+                Peer::PrefixList(id.to_owned()),
+                list.get("Description").map(str::to_owned),
+            ));
         }
         if let Some(cidr) = permission.get("CidrIp") {
             check_cidr(cidr)?;
@@ -343,7 +419,10 @@ fn asked_rules(ctx: &Ctx, group_id: &str, egress: bool) -> Result<Vec<Value>, Fa
                 .into_iter()
                 .find(|g| g["groupName"] == name)
                 .ok_or_else(|| not_found(&SECURITY_GROUP, name))?;
-            peers.push((Peer::Group(found["groupId"].as_str().unwrap_or_default().to_owned()), None));
+            peers.push((
+                Peer::Group(found["groupId"].as_str().unwrap_or_default().to_owned()),
+                None,
+            ));
         }
         if peers.is_empty() {
             return Err(Fault::bad_request(
@@ -352,7 +431,15 @@ fn asked_rules(ctx: &Ctx, group_id: &str, egress: bool) -> Result<Vec<Value>, Fa
             ));
         }
         for (peer, description) in peers {
-            out.push(rule(egress, &protocol, from, to, peer, description.as_deref(), tags.clone()));
+            out.push(rule(
+                egress,
+                &protocol,
+                from,
+                to,
+                peer,
+                description.as_deref(),
+                tags.clone(),
+            ));
         }
     }
     if out.is_empty() {
@@ -365,14 +452,17 @@ fn asked_rules(ctx: &Ctx, group_id: &str, egress: bool) -> Result<Vec<Value>, Fa
 }
 
 fn check_cidr(cidr: &str) -> Result<(), Fault> {
-    Cidr::parse(cidr).map(drop).ok_or_else(|| {
-        invalid(format!("CIDR block {cidr} is malformed"))
-    })
+    Cidr::parse(cidr)
+        .map(drop)
+        .ok_or_else(|| invalid(format!("CIDR block {cidr} is malformed")))
 }
 
 /// A permission's protocol, as EC2 keeps it, and its ports.
 fn ports(permission: &Fields) -> Result<(String, i64, i64), Fault> {
-    let asked = permission.get("IpProtocol").unwrap_or("-1").to_ascii_lowercase();
+    let asked = permission
+        .get("IpProtocol")
+        .unwrap_or("-1")
+        .to_ascii_lowercase();
     let protocol = match asked.as_str() {
         "-1" | "all" => "-1",
         "tcp" | "6" => "tcp",
@@ -392,7 +482,11 @@ fn ports(permission: &Fields) -> Result<(String, i64, i64), Fault> {
     let (from, to) = match protocol.as_str() {
         "-1" => (-1, -1),
         "tcp" | "udp" => match (from, to) {
-            (Some(from), Some(to)) if (0..=65535).contains(&from) && (from..=65535).contains(&to) => (from, to),
+            (Some(from), Some(to))
+                if (0..=65535).contains(&from) && (from..=65535).contains(&to) =>
+            {
+                (from, to)
+            }
             _ => {
                 return Err(invalid(
                     "Invalid value 'Must specify both from and to ports with TCP/UDP.' for portRange",
@@ -414,7 +508,10 @@ pub fn authorize(ctx: &Ctx, egress: bool) -> Result<Value, Fault> {
         if all.iter().any(|old| same(old, new)) {
             return Err(Fault::bad_request(
                 "InvalidPermission.Duplicate",
-                format!("the specified rule \"{}\" already exists", describe_rule(new)),
+                format!(
+                    "the specified rule \"{}\" already exists",
+                    describe_rule(new)
+                ),
             ));
         }
     }
@@ -431,7 +528,10 @@ fn describe_rule(rule: &Value) -> String {
         Some(Peer::V4(c) | Peer::V6(c) | Peer::Group(c) | Peer::PrefixList(c)) => c,
         None => String::new(),
     };
-    let protocol = rule["ipProtocol"].as_str().unwrap_or_default().to_ascii_uppercase();
+    let protocol = rule["ipProtocol"]
+        .as_str()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
     format!(
         "peer: {peer}, {protocol}, from port: {}, to port: {}, ALLOW",
         rule["fromPort"], rule["toPort"]
@@ -488,7 +588,10 @@ pub fn describe_rules(ctx: &Ctx) -> Result<Value, Fault> {
             all.push(show_rule(ctx, &group_id, &rule));
         }
     }
-    if let Some(missing) = ids.iter().find(|id| !all.iter().any(|r| r["securityGroupRuleId"] == **id)) {
+    if let Some(missing) = ids
+        .iter()
+        .find(|id| !all.iter().any(|r| r["securityGroupRuleId"] == **id))
+    {
         return Err(Fault::bad_request(
             "InvalidSecurityGroupRuleId.NotFound",
             format!("The security group rule ID '{missing}' does not exist"),
@@ -531,10 +634,23 @@ pub fn modify_rules(ctx: &Ctx) -> Result<Value, Fault> {
             (_, Some(c), ..) => Peer::V6(c.to_owned()),
             (_, _, Some(g), _) => Peer::Group(g.to_owned()),
             (_, _, _, Some(p)) => Peer::PrefixList(p.to_owned()),
-            _ => return Err(Fault::bad_request("MissingParameter", "A rule needs a peer")),
+            _ => {
+                return Err(Fault::bad_request(
+                    "MissingParameter",
+                    "A rule needs a peer",
+                ));
+            }
         };
         let egress = all[i]["isEgress"].as_bool().unwrap_or(false);
-        let mut changed = rule(egress, &protocol, from, to, peer, request.get("Description"), all[i]["tagSet"].clone());
+        let mut changed = rule(
+            egress,
+            &protocol,
+            from,
+            to,
+            peer,
+            request.get("Description"),
+            all[i]["tagSet"].clone(),
+        );
         changed["securityGroupRuleId"] = json!(rule_id);
         all[i] = changed;
     }
@@ -589,7 +705,10 @@ mod tests {
         let ingress = shown["ipPermissions"].as_array().unwrap();
         assert_eq!(ingress.len(), 1);
         assert_eq!(ingress[0]["fromPort"], 22);
-        assert_eq!(ingress[0]["ipRanges"], json!([{"cidrIp": "10.0.0.0/8", "description": "ssh"}]));
+        assert_eq!(
+            ingress[0]["ipRanges"],
+            json!([{"cidrIp": "10.0.0.0/8", "description": "ssh"}])
+        );
         assert_eq!(ingress[0]["groups"][0]["groupId"], "sg-2");
         let egress = &shown["ipPermissionsEgress"][0];
         assert_eq!(egress["ipProtocol"], "-1");

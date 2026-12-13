@@ -65,8 +65,8 @@ pub fn kind_of(id: &str) -> Option<&'static str> {
 pub fn add(store: &Store, kind: &str, region: &str, id: &str, body: &Value) -> Result<(), String> {
     static ORDER: AtomicU64 = AtomicU64::new(0);
     // In the order made, even for two in one millisecond.
-    let created =
-        crate::clock::now_millis() as i64 * 1000 + (ORDER.fetch_add(1, Ordering::Relaxed) % 1000) as i64;
+    let created = crate::clock::now_millis() as i64 * 1000
+        + (ORDER.fetch_add(1, Ordering::Relaxed) % 1000) as i64;
     store
         .db()
         .execute(
@@ -194,14 +194,24 @@ mod tests {
         assert_eq!(kind_of("i-123"), None);
 
         add(&store, VPC, "us-east-1", &id, &json!({"vpcId": id})).unwrap();
-        add(&store, VPC, "us-east-1", "vpc-2", &json!({"vpcId": "vpc-2"})).unwrap();
+        add(
+            &store,
+            VPC,
+            "us-east-1",
+            "vpc-2",
+            &json!({"vpcId": "vpc-2"}),
+        )
+        .unwrap();
         add(&store, SUBNET, "eu-west-1", "subnet-1", &json!({})).unwrap();
         assert_eq!(all(&store, VPC, "us-east-1").unwrap().len(), 2);
         assert!(all(&store, VPC, "eu-west-1").unwrap().is_empty());
         assert!(get(&store, VPC, "eu-west-1", &id).unwrap().is_none());
 
         put(&store, &id, &json!({"vpcId": id, "state": "available"})).unwrap();
-        assert_eq!(get(&store, VPC, "us-east-1", &id).unwrap().unwrap()["state"], "available");
+        assert_eq!(
+            get(&store, VPC, "us-east-1", &id).unwrap().unwrap()["state"],
+            "available"
+        );
         remove(&store, &id).unwrap();
         assert_eq!(all(&store, VPC, "us-east-1").unwrap()[0]["vpcId"], "vpc-2");
         assert!(has_any(&store, "eu-west-1").unwrap());

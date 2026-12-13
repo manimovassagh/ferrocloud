@@ -3,7 +3,9 @@
 use serde_json::{Value, json};
 
 use super::cidr::Cidr;
-use super::{Ctx, SUBNET, VPC, describe as describe_kind, done, invalid, records, route_tables, vpcs, zones};
+use super::{
+    Ctx, SUBNET, VPC, describe as describe_kind, done, invalid, records, route_tables, vpcs, zones,
+};
 use crate::ACCOUNT;
 use crate::protocol::Fault;
 
@@ -51,7 +53,12 @@ pub fn create(ctx: &Ctx) -> Result<Value, Fault> {
     let vpc_id = ctx.fields.required("VpcId")?;
     let vpc = ctx.find(&VPC, vpc_id)?;
     let text = ctx.fields.required("CidrBlock")?;
-    let range = || Fault::bad_request("InvalidSubnet.Range", format!("The CIDR '{text}' is invalid."));
+    let range = || {
+        Fault::bad_request(
+            "InvalidSubnet.Range",
+            format!("The CIDR '{text}' is invalid."),
+        )
+    };
     let cidr = Cidr::parse(text)
         .filter(|c| (16..=28).contains(&c.prefix))
         .ok_or_else(range)?;
@@ -78,12 +85,17 @@ pub fn create(ctx: &Ctx) -> Result<Value, Fault> {
     ) {
         (Some(zone), _) => zone.to_owned(),
         (None, Some(id)) => zones::zone_name(&ctx.region, id).ok_or_else(|| {
-            invalid(format!("Value ({id}) for parameter availabilityZoneId is invalid"))
+            invalid(format!(
+                "Value ({id}) for parameter availabilityZoneId is invalid"
+            ))
         })?,
         (None, None) => zones::zones(&ctx.region)[0].0.clone(),
     };
     if zones::zone_id(&ctx.region, &zone).is_none() {
-        let names: Vec<String> = zones::zones(&ctx.region).into_iter().map(|(n, _)| n).collect();
+        let names: Vec<String> = zones::zones(&ctx.region)
+            .into_iter()
+            .map(|(n, _)| n)
+            .collect();
         return Err(invalid(format!(
             "Value ({zone}) for parameter availabilityZone is invalid. Subnets can currently only be created in the following availability zones: {}.",
             names.join(", ")
@@ -131,8 +143,14 @@ pub fn modify_attribute(ctx: &Ctx) -> Result<Value, Fault> {
         }
     }
     let options = [
-        ("EnableResourceNameDnsARecordOnLaunch", "enableResourceNameDnsARecord"),
-        ("EnableResourceNameDnsAAAARecordOnLaunch", "enableResourceNameDnsAAAARecord"),
+        (
+            "EnableResourceNameDnsARecordOnLaunch",
+            "enableResourceNameDnsARecord",
+        ),
+        (
+            "EnableResourceNameDnsAAAARecordOnLaunch",
+            "enableResourceNameDnsAAAARecord",
+        ),
     ];
     for (param, field) in options {
         if let Some(value) = ctx.fields.flag(&format!("{param}.Value")) {

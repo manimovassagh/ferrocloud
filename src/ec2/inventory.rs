@@ -122,7 +122,12 @@ pub fn inventory(store: &Store) -> Result<Vec<Listing>, String> {
                     name(t),
                     text(&t["routeTableId"]),
                     text(&t["vpcId"]),
-                    if super::route_tables::is_main(t) { "Yes" } else { "No" }.to_owned(),
+                    if super::route_tables::is_main(t) {
+                        "Yes"
+                    } else {
+                        "No"
+                    }
+                    .to_owned(),
                     t["routeSet"].as_array().map_or(0, Vec::len).to_string(),
                 ]
             },

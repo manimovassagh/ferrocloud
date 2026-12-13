@@ -1,5 +1,6 @@
 //! The network ferrocloud's containers share, reaching each other (and
-//! ferrocloud, when it runs in a container too) by name.
+//! ferrocloud, when it runs in a container too) by name; and networks of
+//! their own for some (each EC2 VPC's).
 
 use hyper::Method;
 use serde_json::json;
@@ -29,6 +30,90 @@ impl Engine {
         {
             // Made by another request in the meantime.
             Err(e) if e.is_conflict() => Ok(()),
+            other => other.map(drop),
+        }
+    }
+
+    /// Makes a network of its own for some containers, with the address
+    /// range `subnet` if the engine can give it that one (none of its
+    /// other networks has it); without it otherwise. Gives back whether
+    /// it has that range. There already, it's left as it is.
+    pub async fn ensure_network_with(
+        &self,
+        name: &str,
+        subnet: &str,
+        labels: &[(String, String)],
+    ) -> Result<bool, Problem> {
+        let path = format!("/networks/{}", encode(name));
+        let has = |network: &serde_json::Value| {
+            network["IPAM"]["Config"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|c| c["Subnet"] == subnet)
+        };
+        match self.json(Method::GET, &path, Body::Empty).await {
+            Ok(network) => return Ok(has(&network)),
+            Err(e) if e.is_not_found() => {}
+            Err(e) => return Err(e),
+        }
+        let mut all_labels = serde_json::Map::new();
+        all_labels.insert(LABEL.to_owned(), json!("1"));
+        for (k, v) in labels {
+            all_labels.insert(k.clone(), json!(v));
+        }
+        let with_range = json!({
+            "Name": name,
+            "Labels": all_labels,
+            "IPAM": { "Config": [{ "Subnet": subnet }] },
+        });
+        match self
+            .call(Method::POST, "/networks/create", Body::Json(with_range))
+            .await
+        {
+            Ok(_) => return Ok(true),
+            Err(e) if e.is_conflict() => {
+                let network = self.json(Method::GET, &path, Body::Empty).await?;
+                return Ok(has(&network));
+            }
+            // The range is taken: one the engine chooses.
+            Err(_) => {}
+        }
+        let plain = json!({ "Name": name, "Labels": all_labels });
+        match self
+            .call(Method::POST, "/networks/create", Body::Json(plain))
+            .await
+        {
+            Err(e) if e.is_conflict() => Ok(false),
+            other => other.map(|_| false),
+        }
+    }
+
+    /// The networks carrying `label` (`key=value`), by name.
+    pub async fn networks(&self, label: &str) -> Result<Vec<String>, Problem> {
+        let filters = json!({ "label": [label] }).to_string();
+        let path = format!("/networks?filters={}", encode(&filters));
+        let found = self.json(Method::GET, &path, Body::Empty).await?;
+        Ok(found
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|n| n["Name"].as_str().map(str::to_owned))
+            .collect())
+    }
+
+    /// Removes a network; gone already, or still in use, is left be.
+    pub async fn remove_network(&self, name: &str) -> Result<(), Problem> {
+        match self
+            .call(
+                Method::DELETE,
+                &format!("/networks/{}", encode(name)),
+                Body::Empty,
+            )
+            .await
+        {
+            Err(e) if e.is_not_found() || e.is_conflict() => Ok(()),
+            Err(Problem::Api { status: 403, .. }) => Ok(()),
             other => other.map(drop),
         }
     }

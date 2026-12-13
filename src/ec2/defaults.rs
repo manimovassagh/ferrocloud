@@ -6,7 +6,9 @@
 use serde_json::{Value, json};
 
 use super::cidr::Cidr;
-use super::{Ctx, DHCP_OPTIONS, VPC, gateways, records, route_tables, security_groups, subnets, vpcs, zones};
+use super::{
+    Ctx, DHCP_OPTIONS, VPC, gateways, records, route_tables, security_groups, subnets, vpcs, zones,
+};
 use crate::ACCOUNT;
 use crate::protocol::Fault;
 
@@ -76,7 +78,10 @@ pub fn make_vpc(
 /// The region's DHCP options, which every VPC gets: AWS's own DNS.
 fn dhcp_options(ctx: &Ctx) -> Result<String, Fault> {
     if let Some(found) = ctx.all(&DHCP_OPTIONS)?.into_iter().next() {
-        return Ok(found["dhcpOptionsId"].as_str().unwrap_or_default().to_owned());
+        return Ok(found["dhcpOptionsId"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned());
     }
     let id = records::new_id("dopt");
     let domain = if ctx.region == "us-east-1" {
