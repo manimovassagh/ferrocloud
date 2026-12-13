@@ -39,7 +39,7 @@ Flat in `console/`, one file per page or job, listed in `main.tsx`'s note:
 | `types.ts` | The admin API's shapes; `Browser` (a service's own pages) |
 | `format.ts` | Numbers, bytes, times; `copy()` to the clipboard |
 | `catalog.tsx` | How services look: tiles, icons (our own), categories |
-| `frame.tsx` | The frame: routing by `#`, top bar, pins, side navigation (a service's own with `Browser.nav`), breadcrumbs, notices, the drawer and dialogs (`openDrawer`, `openModal`) |
+| `frame.tsx` | The frame: routing by `#`, top bar, pins, side navigation (a service's own with `Browser.nav`, in groups with `group`), breadcrumbs, notices, the drawer and dialogs (`openDrawer`, `openModal`) |
 | `ui.tsx` | Shared pieces: `PageHeader`, `Empty`, `Facts`, `Copyable`, `Code`, `FormModal`, `confirmDanger` (type a word to confirm), `DataTable` (filter, sort, pages, ⚙ columns, selection), `useEvery` |
 | `home.tsx`, `service.tsx`, `requests.tsx` | Console Home, a service's listing, the request log |
 | `s3.tsx`, `sqs.tsx` | Those services' own pages |
@@ -50,7 +50,8 @@ Flat in `console/`, one file per page or job, listed in `main.tsx`'s note:
 | `alarms.tsx` | Create or edit an alarm, set its state, CloudWatch's Alarms page |
 | `cloudwatch.tsx`, `metrics.tsx`, `dashboards.tsx` | CloudWatch's pages: Overview, Metrics, Dashboards |
 | `rds.tsx`, `databases.tsx`, `database.tsx` | RDS's pages: Dashboard, Snapshots, groups; the databases list, Create database and the actions; one database's page and tabs |
-| `aws.ts` | Calls to a service's JSON API (`x-amz-target`) or query API (`query`, form in and XML out, read with `field` and `items`) |
+| `ec2.tsx`, `instances.tsx`, `instance.tsx`, `vpc.tsx` | EC2's pages: Dashboard, AMIs, Key pairs, Security groups and what they share (`listed`, `nameOf`, `StateLabel`); Instances with Instance state and Actions, Launch an instance; one instance's page and tabs; Your VPCs, Subnets, Route tables, Internet gateways |
+| `aws.ts` | Calls to a service's JSON API (`x-amz-target`) or query API (`query`, form in and XML out, read with `field` and `items`; `ec2` for EC2's own, in a resource's region) |
 | `style.css` | What's ours on top of Cloudscape: tiles, pins, Home's panels, graphs, a few layouts |
 
 Rules:

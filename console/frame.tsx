@@ -281,7 +281,12 @@ function ServiceNav({ route }: { route: Route }) {
       const href = `#/s/${s.name}${n.path ? `/${n.path}` : ""}`;
       if (n.path === at) active = href;
       const listing = n.listing ? s.listings.find((l) => l.title === n.listing) : undefined;
-      items.push({ type: "link", text: n.label, href, info: count(listing?.items.length) });
+      const link: SideNavigationProps.Item = { type: "link", text: n.label, href, info: count(listing?.items.length) };
+      // Pages under a group go in its section, in the order given.
+      const last = items[items.length - 1];
+      if (!n.group) items.push(link);
+      else if (last?.type === "section" && last.text === n.group) (last.items as SideNavigationProps.Item[]).push(link);
+      else items.push({ type: "section", text: n.group, items: [link] });
     }
   } else {
     s.listings.forEach((l, i) => {

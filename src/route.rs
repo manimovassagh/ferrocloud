@@ -83,6 +83,8 @@ pub fn route_at(headers: &HeaderMap, path: &str, query: &[(String, String)], bod
             Protocol::Json11
         };
         (protocol, target_operation)
+    } else if action.is_some() && scope.service.as_deref() == Some("ec2") {
+        (Protocol::Ec2, action)
     } else if action.is_some() {
         (Protocol::Query, action)
     } else if matches!(scope.service.as_deref(), None | Some("s3")) {
@@ -242,6 +244,16 @@ mod tests {
         let r = route(&HeaderMap::new(), &query, b"");
         assert_eq!(r.operation.as_deref(), Some("ListQueues"));
         assert_eq!(r.protocol, Protocol::Query);
+
+        // EC2 speaks its own kind of it.
+        let auth = AUTH.replace("dynamodb", "ec2");
+        let h = headers(&[
+            ("authorization", &auth),
+            ("content-type", "application/x-www-form-urlencoded"),
+        ]);
+        let r = route(&h, &[], b"Action=DescribeVpcs&Version=2016-11-15");
+        assert_eq!(r.operation.as_deref(), Some("DescribeVpcs"));
+        assert_eq!(r.protocol, Protocol::Ec2);
     }
 
     #[test]

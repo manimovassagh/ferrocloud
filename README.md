@@ -72,10 +72,11 @@ Options: `--port` (default 4566), `--host`, `--data <dir>`, `--ephemeral`
 | IAM | Roles, users, managed policies with versions, inline and attached policies, instance profiles, access keys, tags |
 | STS | `GetCallerIdentity`, `GetSessionToken`, `AssumeRole`, `AssumeRoleWithWebIdentity` |
 | Secrets Manager | Secrets with string or binary values, versions with `AWSCURRENT`, `AWSPREVIOUS` and your own stages, by name or ARN; delete with a recovery window or at once, and restore; filters, tags, batch get, random passwords. Resource policies and KMS keys are kept |
-| SSM Parameter Store | `String`, `StringList` and `SecureString` parameters; versions, history, labels and selectors (`name:3`, `name:label`); paths, recursive and paged; filters, tags. A `SecureString` read without `--with-decryption` comes back unreadable, as on AWS |
+| SSM Parameter Store | `String`, `StringList` and `SecureString` parameters; versions, history, labels and selectors (`name:3`, `name:label`); paths, recursive and paged; filters, tags. A `SecureString` read without `--with-decryption` comes back unreadable, as on AWS. AWS's public parameters for the newest AMIs (`/aws/service/ami-amazon-linux-latest/…`, `/aws/service/canonical/ubuntu/server/…`, `/aws/service/debian/release/…`) are there too |
 | DynamoDB | Tables with partition and sort keys; conditions, update expressions, projections; queries and scans with filters and paging; global and local secondary indexes; batches; transactions that happen whole or not at all; TTL; tags. Numbers are exact decimals, as on AWS |
 | RDS | Real database servers: PostgreSQL (13 to 18), MySQL (8.0, 8.4) and MariaDB (10.6 to 11.8), each in its own container, that your app and `psql` or `mysql` sign in to with the master user and password. Create, describe, modify (password, port, settings kept), stop, start, reboot, delete (with a final snapshot or deletion protection); snapshots that copy the data, and restoring from them; the server's log; the master password kept in Secrets Manager when asked (`--manage-master-user-password`); subnet and parameter groups, tags, `DescribeDBEngineVersions`. The statuses SDK waiters poll for, in AWS's order. Metrics in `AWS/RDS` (CPU, memory, connections, network, size), measured from the server. Needs a container engine (below) |
-| CloudWatch | Custom metrics (`PutMetricData` with values, value lists or statistic sets), `GetMetricStatistics` and `GetMetricData` with percentiles and metric math (`+ - * /`, `SUM`, `AVG`, `MIN`, `MAX`, `ABS`, `METRICS()`); `ListMetrics`; alarms that are really evaluated against the data (OK, ALARM, INSUFFICIENT_DATA; datapoints to alarm, missing data), with history and tags; dashboards. ferrocloud publishes metrics of its own: requests, errors and latency for every service and operation, per resource (a bucket, a queue, a table: dimension `Resource`), and `AWS/S3`, `AWS/SQS`, `AWS/DynamoDB` and `AWS/RDS` metrics. Kept for 15 days |
+| EC2 | Instances that are real Linux machines: Amazon Linux 2023, Ubuntu 24.04 and 22.04, and Debian 12 (x86_64 and arm64), each in its own container on its VPC's network at its private address, so instances in a VPC reach each other. Run (up to 20 at once, idempotent with a client token), describe, stop, start, reboot and terminate, with the states and codes SDK waiters poll for in AWS's order; the instance type's CPUs and memory, changed while stopped; user data run once at the first boot; key pairs imported from `ssh-keygen` (the user's `authorized_keys`); the system log (`GetConsoleOutput`); termination and stop protection, the shutdown behaviour, instance status, credit specifications, metadata options; root volumes; `DescribeImages` and `DescribeInstanceTypes`. TCP rules from addresses in an instance's security groups publish those ports on this computer. The network around them: VPCs (each region has its default VPC, with subnets in three zones and an internet gateway), subnets, security groups and their rules, internet gateways, route tables and routes, network ACLs, DHCP options, network interfaces, tags, Availability Zones and regions, with AWS's checks (ranges inside their VPC and not overlapping, what can't be deleted while it's used), filters and pages. Routes and network ACLs are kept, not enforced. Metrics in `AWS/EC2` (CPU, network, disk). Needs a container engine (below) |
+| CloudWatch | Custom metrics (`PutMetricData` with values, value lists or statistic sets), `GetMetricStatistics` and `GetMetricData` with percentiles and metric math (`+ - * /`, `SUM`, `AVG`, `MIN`, `MAX`, `ABS`, `METRICS()`); `ListMetrics`; alarms that are really evaluated against the data (OK, ALARM, INSUFFICIENT_DATA; datapoints to alarm, missing data), with history and tags; dashboards. ferrocloud publishes metrics of its own: requests, errors and latency for every service and operation, per resource (a bucket, a queue, a table: dimension `Resource`), and `AWS/S3`, `AWS/SQS`, `AWS/DynamoDB`, `AWS/RDS` and `AWS/EC2` metrics. Kept for 15 days |
 
 IAM keeps what you create and gives it back; it doesn't enforce it. Every
 request is allowed, whatever the policies say. Encryption settings (KMS
@@ -83,10 +84,11 @@ keys) are kept the same way: values are stored as given. Alarm actions
 are kept, but nothing is sent until SNS is here; the alarm's history
 says so.
 
-### RDS needs a container engine
+### RDS and EC2 need a container engine
 
-RDS starts real servers through Docker's API (or any engine that speaks
-it: Podman, Colima, Rancher Desktop, Ferrodock). `ferrocloud start`
+RDS starts real servers, and EC2 real machines, through Docker's API (or
+any engine that speaks it: Podman, Colima, Rancher Desktop, Ferrodock).
+`ferrocloud start`
 finds the engine on its own (`DOCKER_HOST`, or the usual sockets). In a
 container, mount the socket:
 
@@ -105,12 +107,34 @@ container, join the `ferrocloud` network and use `<identifier>:<engine's
 port>` (`shop:5432`). Data lives in a volume per database, so it
 survives restarts; deleting the database or `ferrocloud reset` removes
 it. Pass `--endpoint-url` to version 1 of the CLI: it ignores
-`AWS_ENDPOINT_URL` for RDS.
+`AWS_ENDPOINT_URL` for RDS and EC2.
+
+An EC2 instance is a container running the image's operating system,
+with no kernel of its own and no systemd:
+
+```bash
+ami=$(aws ssm get-parameter --name /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64 \
+    --query Parameter.Value --output text)
+aws ec2 import-key-pair --key-name me --public-key-material fileb://~/.ssh/id_ed25519.pub
+aws ec2 run-instances --image-id "$ami" --instance-type t3.micro --key-name me --count 2 \
+    --user-data '#!/bin/sh
+echo hello from user data'
+aws ec2 wait instance-running --instance-ids i-…
+aws ec2 get-console-output --instance-id i-… --output text
+docker exec -it -u ec2-user ferrocloud-ec2-i-… /bin/sh -l
+```
+
+Each VPC gets a network of its own in the engine, with the VPC's range
+when the engine can give it (else one it chooses, and the instance's
+address follows). Instances join the `ferrocloud` network too, where
+other containers reach them by instance ID. Stopping keeps an instance's
+disk; terminating deletes it. ferrocloud doesn't make key pairs
+(`CreateKeyPair`): make one with `ssh-keygen` and import it.
 
 | Variable | What it does |
 | --- | --- |
 | `DOCKER_HOST` | The engine: `unix:///path`, `npipe:////./pipe/name` or `tcp://host:port` |
-| `FERROCLOUD_IMAGE_REGISTRY` | Where database images come from, such as a mirror (`mirror.gcr.io/library`). Docker Hub when not set |
+| `FERROCLOUD_IMAGE_REGISTRY` | Where database and instance images come from, such as a mirror (`mirror.gcr.io/library`). Docker Hub when not set |
 | `FERROCLOUD_DATABASE_HOST` | The host endpoints name, `localhost` when not set |
 
 ## The web console
@@ -191,6 +215,32 @@ RDS's pages, with their own side navigation, show the real servers:
 ![A database's Monitoring tab](docs/console-rds-monitoring.png)
 
 ![A database's server log](docs/console-rds-logs.png)
+
+EC2's pages, with their own side navigation, show the real machines and
+the network around them:
+
+- **Instances**: each one's name, state, type, zone, private address and
+  the ports published for it, live; Instance state to stop, start,
+  reboot or terminate several at once; Actions to connect, read its
+  system log, change its type or monitor it.
+- **Launch an instance**: Amazon Linux, Ubuntu or Debian and the AMI,
+  the instance type (its CPUs and memory), a key pair (or import one),
+  the subnet and security groups, user data and termination protection,
+  and the matching `aws ec2 run-instances` command.
+- **An instance's page**: CPU, memory and network now, and tabs:
+  Details, Networking, Security (its groups' rules), Connect (a shell in
+  it from this computer, its published ports, its addresses), System
+  log, Monitoring (`AWS/EC2` graphs and alarms) and Tags.
+- **AMIs**, **Key pairs** (import, delete) and **Security groups** (their
+  inbound and outbound rules: add and remove them).
+- **Your VPCs**, **Subnets**, **Route tables** (routes and subnet
+  associations) and **Internet gateways** (attach and detach).
+
+![EC2's instances](docs/console-ec2-instances.png)
+
+![Launch an instance](docs/console-ec2-launch.png)
+
+![An instance's page](docs/console-ec2-instance.png)
 
 ## Its own API
 

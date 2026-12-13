@@ -422,7 +422,7 @@ fn unsupported(route: &crate::route::Route) -> Fault {
         Protocol::Json10 | Protocol::Json11 | Protocol::Cbor => {
             Fault::bad_request("UnknownOperationException", message)
         }
-        Protocol::Query => Fault::bad_request("InvalidAction", message),
+        Protocol::Query | Protocol::Ec2 => Fault::bad_request("InvalidAction", message),
         Protocol::RestXml | Protocol::RestJson => Fault::new(501, "NotImplemented", message),
     }
 }

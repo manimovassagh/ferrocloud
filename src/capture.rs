@@ -183,6 +183,8 @@ fn mask_json(text: &str, name: &str) -> String {
 /// a resource (`RoleName`, `QueueUrl`, `TableName`, `PolicyArn`…).
 pub fn resource(protocol: Protocol, query: &[(String, String)], body: &[u8]) -> String {
     let names = |key: &str| {
+        // EC2 numbers its lists' items: `InstanceId.1`.
+        let key = key.strip_suffix(".1").unwrap_or(key);
         // A metric's name says what's measured, not what's acted on.
         !matches!(key, "Action" | "Version" | "MetricName")
             && ["Name", "Arn", "Url", "Id"]
@@ -204,7 +206,7 @@ pub fn resource(protocol: Protocol, query: &[(String, String)], body: &[u8]) -> 
             .map(|(key, value)| shorten(key, value))
     };
     let found = match protocol {
-        Protocol::Query => from_pairs(query)
+        Protocol::Query | Protocol::Ec2 => from_pairs(query)
             .or_else(|| from_pairs(&crate::route::parse_pairs(&String::from_utf8_lossy(body)))),
         Protocol::Json10 | Protocol::Json11 => serde_json::from_slice::<serde_json::Value>(body)
             .ok()

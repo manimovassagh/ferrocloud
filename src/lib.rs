@@ -24,7 +24,8 @@
 //! - `json_input.rs`: a JSON-protocol request's fields, tags and times.
 //! - `query.rs`: the query protocol's form fields and XML replies.
 //! - `sts/`, `iam/`, `s3/`, `sqs/`, `secretsmanager/`, `ssm/`,
-//!   `dynamodb/`, `cloudwatch/`, `rds/`: the services, one folder each.
+//!   `dynamodb/`, `cloudwatch/`, `rds/`, `ec2/`: the services, one folder
+//!   each.
 //! - `objects/`: object storage with no AWS in it, which S3 is built on.
 //! - `queues/`: message queues with no AWS in it, which SQS is built on.
 //! - `secrets/`: named values with versions, with no AWS in it, which
@@ -33,6 +34,8 @@
 //!   it, which DynamoDB is built on.
 //! - `databases/`: database servers running in containers, with no AWS
 //!   in it, which RDS is built on.
+//! - `machines/`: Linux machines running in containers, with no AWS in
+//!   it, which EC2's instances are built on.
 //! - `metrics/`: numbers over time and their statistics, with no AWS in
 //!   it, which CloudWatch is built on.
 
@@ -45,11 +48,13 @@ pub mod cloudwatch;
 pub mod console;
 pub mod databases;
 pub mod dynamodb;
+pub mod ec2;
 pub mod engine;
 pub mod events;
 pub mod iam;
 pub mod json_input;
 pub mod local;
+pub mod machines;
 pub mod md5;
 pub mod metrics;
 pub mod objects;

@@ -14,7 +14,8 @@
 //!   remove, look at, list, run commands in, put files in, logs, stats.
 //! - `images.rs`: whether an image is here, and pulling it.
 //! - `volumes.rs`: named volumes, where data outlives its container.
-//! - `networks.rs`: the network ferrocloud's containers share.
+//! - `networks.rs`: the network ferrocloud's containers share, and
+//!   networks of their own for some.
 //! - `tar.rs`: the archive files are put into a container in.
 
 mod containers;

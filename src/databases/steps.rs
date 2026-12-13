@@ -191,6 +191,7 @@ async fn make_container(
         volumes: vec![(name.clone(), kind.data_dir(release).to_owned())],
         health: Some(kind.health().to_owned()),
         network: Some((NETWORK.to_owned(), vec![db.id.clone()])),
+        ..Spec::default()
     };
     let engine = &runner.engine;
     // A container of that name left from before (a stop halfway): gone.
@@ -454,76 +455,9 @@ async fn check(runner: &Runner, store: &Store, db: &Database) {
 /// Its use of CPU, memory, network and disk, and its connections.
 async fn measure(runner: &Runner, db: &Database) -> Value {
     let name = Runner::container(&db.id);
-    let Ok(stats) = runner.engine.stats(&name).await else {
+    let Ok(mut out) = runner.engine.usage(&name, &db.stats).await else {
         return Value::Null;
     };
-    let cpu = {
-        let total = |key: &str| {
-            stats[key]["cpu_usage"]["total_usage"]
-                .as_f64()
-                .unwrap_or_default()
-        };
-        let system = |key: &str| stats[key]["system_cpu_usage"].as_f64().unwrap_or_default();
-        let cpus = stats["cpu_stats"]["online_cpus"].as_f64().unwrap_or(1.0);
-        let used = total("cpu_stats") - total("precpu_stats");
-        let all = system("cpu_stats") - system("precpu_stats");
-        if all > 0.0 {
-            used / all * cpus * 100.0
-        } else {
-            0.0
-        }
-    };
-    let memory = &stats["memory_stats"];
-    let inactive = memory["stats"]["inactive_file"]
-        .as_u64()
-        .unwrap_or_default();
-    let used = memory["usage"]
-        .as_u64()
-        .unwrap_or_default()
-        .saturating_sub(inactive);
-    let (mut rx, mut tx) = (0u64, 0u64);
-    if let Some(networks) = stats["networks"].as_object() {
-        for network in networks.values() {
-            rx += network["rx_bytes"].as_u64().unwrap_or_default();
-            tx += network["tx_bytes"].as_u64().unwrap_or_default();
-        }
-    }
-    let (mut read, mut written) = (0u64, 0u64);
-    for entry in stats["blkio_stats"]["io_service_bytes_recursive"]
-        .as_array()
-        .into_iter()
-        .flatten()
-    {
-        match entry["op"].as_str().map(str::to_ascii_lowercase).as_deref() {
-            Some("read") => read += entry["value"].as_u64().unwrap_or_default(),
-            Some("write") => written += entry["value"].as_u64().unwrap_or_default(),
-            _ => {}
-        }
-    }
-    let mut out = json!({
-        "at": crate::clock::now_millis(),
-        "cpu": (cpu * 100.0).round() / 100.0,
-        "memory": used,
-        "memory_limit": memory["limit"].as_u64().unwrap_or_default(),
-        "network_in": rx,
-        "network_out": tx,
-        "disk_read": read,
-        "disk_written": written,
-    });
-    // Bytes a second since it was last measured.
-    let seconds = out["at"]
-        .as_u64()
-        .unwrap_or_default()
-        .saturating_sub(db.stats["at"].as_u64().unwrap_or(u64::MAX)) as f64
-        / 1000.0;
-    for key in ["network_in", "network_out", "disk_read", "disk_written"] {
-        let (Some(now), Some(before)) = (out[key].as_u64(), db.stats[key].as_u64()) else {
-            continue;
-        };
-        if seconds > 0.0 && now >= before {
-            out[format!("{key}_rate")] = json!(((now - before) as f64 / seconds).round());
-        }
-    }
     if let Ok((kind, _)) = kind_of(db) {
         for (key, command) in [
             ("connections", kind.connections(db)),

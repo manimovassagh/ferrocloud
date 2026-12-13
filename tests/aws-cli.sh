@@ -441,6 +441,74 @@ fails_with "Invalid DB engine" rds create-db-instance --db-instance-identifier o
     --db-instance-class db.t4g.micro --master-username app --master-user-password 's3cret-pass'
 gives '"Engine": "mariadb"' rds describe-db-engine-versions --engine mariadb --default-only
 
+# EC2: a VPC with a subnet, an internet gateway, a route and a security
+# group, with the checks AWS makes; then two real Linux instances in it
+# that reach each other, with user data, a key pair, stop, resize, start
+# and terminate. The instances need a container engine, as RDS's servers
+# do. (`--endpoint-url`: version 1 of the CLI ignores AWS_ENDPOINT_URL
+# for EC2.)
+ec2() { aws ec2 --endpoint-url "$AWS_ENDPOINT_URL" "$@"; }
+gives '"IsDefault": true' ec2 describe-vpcs --filters Name=is-default,Values=true
+vpc=$(ec2 create-vpc --cidr-block 10.9.0.0/16 --tag-specifications 'ResourceType=vpc,Tags=[{Key=Name,Value=cli}]' --query Vpc.VpcId --output text)
+subnet=$(ec2 create-subnet --vpc-id "$vpc" --cidr-block 10.9.1.0/24 --availability-zone us-east-1a --query Subnet.SubnetId --output text)
+fails_with InvalidSubnet.Conflict ec2 create-subnet --vpc-id "$vpc" --cidr-block 10.9.1.0/25
+fails_with InvalidSubnet.Range ec2 create-subnet --vpc-id "$vpc" --cidr-block 10.8.0.0/24
+igw=$(ec2 create-internet-gateway --query InternetGateway.InternetGatewayId --output text)
+ec2 attach-internet-gateway --internet-gateway-id "$igw" --vpc-id "$vpc"
+rtb=$(ec2 describe-route-tables --filters "Name=vpc-id,Values=$vpc" Name=association.main,Values=true --query 'RouteTables[0].RouteTableId' --output text)
+gives '"Return": true' ec2 create-route --route-table-id "$rtb" --destination-cidr-block 0.0.0.0/0 --gateway-id "$igw"
+sg=$(ec2 create-security-group --group-name cli-web --description web --vpc-id "$vpc" --query GroupId --output text)
+ec2 authorize-security-group-ingress --group-id "$sg" --protocol tcp --port 80 --cidr 0.0.0.0/0 > /dev/null
+fails_with InvalidPermission.Duplicate ec2 authorize-security-group-ingress --group-id "$sg" --protocol tcp --port 80 --cidr 0.0.0.0/0
+fails_with DependencyViolation ec2 delete-vpc --vpc-id "$vpc"
+ami=$(aws ssm get-parameter --name /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64 --query Parameter.Value --output text)
+gives al2023-ami ec2 describe-images --image-ids "$ami"
+gives '"VCpuInfo"' ec2 describe-instance-types --instance-types t3.micro
+key_file=$(mktemp)
+python3 -c "import base64,os,struct; b=lambda x: struct.pack('>I',len(x))+x; print('ssh-ed25519 '+base64.b64encode(b(b'ssh-ed25519')+b(os.urandom(32))).decode())" > "$key_file"
+gives '"KeyFingerprint"' ec2 import-key-pair --key-name cli-key --public-key-material "fileb://$key_file"
+fails_with InvalidKeyPair.Duplicate ec2 import-key-pair --key-name cli-key --public-key-material "fileb://$key_file"
+user_data=$(mktemp)
+printf '#!/bin/sh\necho hello from user data\nmkdir -p /www && echo hi from $(cat /etc/hostname) > /www/index.html\ncd /www && nohup python3 -m http.server 80 > /dev/null 2>&1 &\n' > "$user_data"
+if output=$(ec2 run-instances --image-id "$ami" --instance-type t3.micro --count 2 --subnet-id "$subnet" \
+    --security-group-ids "$sg" --key-name cli-key --user-data "file://$user_data" \
+    --query 'Instances[].InstanceId' --output text 2>&1); then
+    read -r one two <<<"$output"
+    ec2 wait instance-running --instance-ids "$one" "$two"
+    two_ip=$(ec2 describe-instances --instance-ids "$two" --query 'Reservations[0].Instances[0].PrivateIpAddress' --output text)
+    gives '^10\.9\.1\.' echo "$two_ip"
+    for _ in $(seq 30); do
+        ec2 get-console-output --instance-id "$two" --output text | grep -q 'instance is up' && break
+        sleep 1
+    done
+    gives 'hello from user data' ec2 get-console-output --instance-id "$one" --output text
+    # Its image's user, with the key pair's public key.
+    gives "^/home/ec2-user$" docker exec -u ec2-user "ferrocloud-ec2-$one" sh -c 'echo $HOME'
+    gives ssh-ed25519 docker exec "ferrocloud-ec2-$one" cat /home/ec2-user/.ssh/authorized_keys
+    # They reach each other at their private addresses.
+    gives "hi from ip-${two_ip//./-}" docker exec "ferrocloud-ec2-$one" curl -s -m 5 "http://$two_ip/"
+    gives '"Name": "stopping"' ec2 stop-instances --instance-ids "$one"
+    ec2 wait instance-stopped --instance-ids "$one"
+    ec2 modify-instance-attribute --instance-id "$one" --instance-type '{"Value":"t3.small"}'
+    ec2 start-instances --instance-ids "$one" > /dev/null
+    ec2 wait instance-running --instance-ids "$one"
+    gives t3.small ec2 describe-instances --instance-ids "$one" --query 'Reservations[0].Instances[0].InstanceType'
+    fails_with DependencyViolation ec2 delete-subnet --subnet-id "$subnet"
+    ec2 terminate-instances --instance-ids "$one" "$two" > /dev/null
+    ec2 wait instance-terminated --instance-ids "$one" "$two"
+else
+    gives ContainerEngineUnavailable echo "$output"
+    echo "skipped: EC2's instances (no container engine)"
+fi
+ec2 delete-key-pair --key-name cli-key
+rm -f "$key_file" "$user_data"
+ec2 delete-security-group --group-id "$sg"
+ec2 delete-subnet --subnet-id "$subnet"
+ec2 detach-internet-gateway --internet-gateway-id "$igw" --vpc-id "$vpc"
+ec2 delete-internet-gateway --internet-gateway-id "$igw"
+ec2 delete-vpc --vpc-id "$vpc"
+fails_with InvalidVpcID.NotFound ec2 describe-vpcs --vpc-ids "$vpc"
+
 # Services that aren't here yet: each protocol's "not supported" error
 # reaches the CLI in a form it understands, naming the service.
 fails_with "UnknownOperationException.*the service 'kinesis'" aws kinesis list-streams

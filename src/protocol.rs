@@ -14,6 +14,10 @@ pub enum Protocol {
     Json11,
     /// Form-encoded requests with an `Action`, XML replies (STS, IAM, SNS).
     Query,
+    /// EC2's own kind of query protocol: the same requests with lists as
+    /// `Filter.1.Name`, replies with no result element, `<item>` lists,
+    /// and its own error shape.
+    Ec2,
     /// The operation in the method and path, XML bodies (S3).
     RestXml,
     /// The operation in the method and path, JSON bodies (Lambda, EKS).
@@ -28,7 +32,7 @@ impl Protocol {
         match self {
             Protocol::Json10 => "application/x-amz-json-1.0",
             Protocol::Json11 => "application/x-amz-json-1.1",
-            Protocol::Query | Protocol::RestXml => "text/xml",
+            Protocol::Query | Protocol::Ec2 | Protocol::RestXml => "text/xml",
             Protocol::RestJson => "application/json",
             Protocol::Cbor => "application/cbor",
         }
@@ -193,6 +197,12 @@ impl Fault {
                 xml_escape(self.query_code.as_deref().unwrap_or(&self.code)),
                 xml_escape(&self.message),
             ),
+            Protocol::Ec2 => format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Response><Errors><Error><Code>{}</Code>\
+                 <Message>{}</Message></Error></Errors><RequestID>{request_id}</RequestID></Response>",
+                xml_escape(&self.code),
+                xml_escape(&self.message),
+            ),
             Protocol::RestXml => format!(
                 "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Error><Code>{}</Code><Message>{}</Message>\
                  <RequestId>{request_id}</RequestId></Error>",
@@ -291,6 +301,12 @@ mod tests {
         )));
         let query = sqs.render(Protocol::Query, "id-3");
         assert!(text(&query).contains("<Code>AWS.SimpleQueueService.NonExistentQueue</Code>"));
+
+        let ec2 = Fault::bad_request("InvalidVpcID.NotFound", "gone").render(Protocol::Ec2, "id-4");
+        assert!(text(&ec2).contains(
+            "<Response><Errors><Error><Code>InvalidVpcID.NotFound</Code><Message>gone</Message></Error>\
+             </Errors><RequestID>id-4</RequestID></Response>"
+        ));
 
         let internal = Fault::internal("oops").render(Protocol::Query, "id-3");
         assert!(text(&internal).contains("<Type>Receiver</Type>"));

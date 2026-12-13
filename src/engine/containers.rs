@@ -27,6 +27,13 @@ pub struct Spec {
     pub health: Option<String>,
     /// The network it's on, and the names it's known by there.
     pub network: Option<(String, Vec<String>)>,
+    /// Its address on that network, when it must be this one.
+    pub ip: Option<String>,
+    /// The name it calls itself.
+    pub hostname: Option<String>,
+    /// How many CPUs it may use, and how much memory, in MiB.
+    pub cpus: Option<f64>,
+    pub memory_mb: Option<u64>,
 }
 
 /// How a container is now.
@@ -42,6 +49,8 @@ pub struct State {
     pub ports: Vec<(u16, u16)>,
     /// When it last started, RFC 3339.
     pub started_at: String,
+    /// Its address on each network it's on.
+    pub addresses: Vec<(String, String)>,
 }
 
 impl State {
@@ -141,8 +150,20 @@ impl Engine {
             });
         }
         if let Some((network, aliases)) = &spec.network {
-            body["NetworkingConfig"] =
-                json!({ "EndpointsConfig": { network: { "Aliases": aliases } } });
+            let mut endpoint = json!({ "Aliases": aliases });
+            if let Some(ip) = &spec.ip {
+                endpoint["IPAMConfig"] = json!({ "IPv4Address": ip });
+            }
+            body["NetworkingConfig"] = json!({ "EndpointsConfig": { network: endpoint } });
+        }
+        if let Some(hostname) = &spec.hostname {
+            body["Hostname"] = json!(hostname);
+        }
+        if let Some(cpus) = spec.cpus {
+            body["HostConfig"]["NanoCpus"] = json!((cpus * 1e9) as u64);
+        }
+        if let Some(mb) = spec.memory_mb {
+            body["HostConfig"]["Memory"] = json!(mb * 1024 * 1024);
         }
         let path = format!("/containers/create?name={}", encode(&spec.name));
         let created = self.json(Method::POST, &path, Body::Json(body)).await?;
@@ -250,6 +271,15 @@ impl Engine {
             }
         }
         ports.sort_unstable();
+        let addresses = found["NetworkSettings"]["Networks"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(name, network)| {
+                let ip = network["IPAddress"].as_str().filter(|ip| !ip.is_empty())?;
+                Some((name.clone(), ip.to_owned()))
+            })
+            .collect();
         Ok(Some(State {
             id: found["Id"].as_str().unwrap_or_default().to_owned(),
             status: state["Status"].as_str().unwrap_or_default().to_owned(),
@@ -257,6 +287,7 @@ impl Engine {
             exit_code: state["ExitCode"].as_i64().unwrap_or_default(),
             ports,
             started_at: state["StartedAt"].as_str().unwrap_or_default().to_owned(),
+            addresses,
         }))
     }
 
@@ -337,6 +368,107 @@ impl Engine {
         Ok(http::demux(
             &self.call(Method::GET, &path, Body::Empty).await?,
         ))
+    }
+
+    /// Its output as it printed it, the last `lines` lines.
+    pub async fn output(&self, id: &str, lines: u32) -> Result<String, Problem> {
+        let path = format!(
+            "/containers/{}/logs?stdout=true&stderr=true&tail={lines}",
+            encode(id)
+        );
+        Ok(http::demux(
+            &self.call(Method::GET, &path, Body::Empty).await?,
+        ))
+    }
+
+    /// Changes how many CPUs and how much memory (MiB) it may use.
+    pub async fn limit(&self, id: &str, cpus: f64, memory_mb: u64) -> Result<(), Problem> {
+        let bytes = memory_mb * 1024 * 1024;
+        let body =
+            json!({ "NanoCpus": (cpus * 1e9) as u64, "Memory": bytes, "MemorySwap": bytes * 2 });
+        self.call(
+            Method::POST,
+            &format!("/containers/{}/update", encode(id)),
+            Body::Json(body),
+        )
+        .await
+        .map(drop)
+    }
+
+    /// What it's using now, from [`Engine::stats`]: `cpu` (percent of one
+    /// CPU), `memory` and `memory_limit` (bytes), and bytes in and out on
+    /// the network and disk so far, with `…_rate`s (bytes a second) since
+    /// `before`, an earlier measure. `at` is when, in milliseconds.
+    pub async fn usage(&self, id: &str, before: &Value) -> Result<Value, Problem> {
+        let stats = self.stats(id).await?;
+        let cpu = {
+            let total = |key: &str| {
+                stats[key]["cpu_usage"]["total_usage"]
+                    .as_f64()
+                    .unwrap_or_default()
+            };
+            let system = |key: &str| stats[key]["system_cpu_usage"].as_f64().unwrap_or_default();
+            let cpus = stats["cpu_stats"]["online_cpus"].as_f64().unwrap_or(1.0);
+            let used = total("cpu_stats") - total("precpu_stats");
+            let all = system("cpu_stats") - system("precpu_stats");
+            if all > 0.0 {
+                used / all * cpus * 100.0
+            } else {
+                0.0
+            }
+        };
+        let memory = &stats["memory_stats"];
+        let inactive = memory["stats"]["inactive_file"]
+            .as_u64()
+            .unwrap_or_default();
+        let used = memory["usage"]
+            .as_u64()
+            .unwrap_or_default()
+            .saturating_sub(inactive);
+        let (mut rx, mut tx) = (0u64, 0u64);
+        if let Some(networks) = stats["networks"].as_object() {
+            for network in networks.values() {
+                rx += network["rx_bytes"].as_u64().unwrap_or_default();
+                tx += network["tx_bytes"].as_u64().unwrap_or_default();
+            }
+        }
+        let (mut read, mut written) = (0u64, 0u64);
+        for entry in stats["blkio_stats"]["io_service_bytes_recursive"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            match entry["op"].as_str().map(str::to_ascii_lowercase).as_deref() {
+                Some("read") => read += entry["value"].as_u64().unwrap_or_default(),
+                Some("write") => written += entry["value"].as_u64().unwrap_or_default(),
+                _ => {}
+            }
+        }
+        let mut out = json!({
+            "at": crate::clock::now_millis(),
+            "cpu": (cpu * 100.0).round() / 100.0,
+            "memory": used,
+            "memory_limit": memory["limit"].as_u64().unwrap_or_default(),
+            "network_in": rx,
+            "network_out": tx,
+            "disk_read": read,
+            "disk_written": written,
+        });
+        // Bytes a second since it was last measured.
+        let seconds = out["at"]
+            .as_u64()
+            .unwrap_or_default()
+            .saturating_sub(before["at"].as_u64().unwrap_or(u64::MAX)) as f64
+            / 1000.0;
+        for key in ["network_in", "network_out", "disk_read", "disk_written"] {
+            let (Some(now), Some(before)) = (out[key].as_u64(), before[key].as_u64()) else {
+                continue;
+            };
+            if seconds > 0.0 && now >= before {
+                out[format!("{key}_rate")] = json!(((now - before) as f64 / seconds).round());
+            }
+        }
+        Ok(out)
     }
 
     /// Its use of CPU, memory, network and disk now, as the engine gives it.
