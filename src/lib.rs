@@ -45,6 +45,7 @@ pub mod cloudwatch;
 pub mod console;
 pub mod databases;
 pub mod dynamodb;
+pub mod ec2;
 pub mod engine;
 pub mod events;
 pub mod iam;

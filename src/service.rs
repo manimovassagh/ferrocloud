@@ -147,6 +147,7 @@ impl Registry {
             .with(crate::dynamodb::DynamoDb)
             .with(crate::cloudwatch::CloudWatch)
             .with(crate::rds::Rds::default())
+            .with(crate::ec2::Ec2)
     }
 
     pub fn with(mut self, service: impl Service + 'static) -> Self {
