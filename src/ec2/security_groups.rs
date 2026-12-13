@@ -10,7 +10,8 @@ use serde_json::{Map, Value, json};
 use super::cidr::Cidr;
 use super::input::Fields;
 use super::{
-    Ctx, SECURITY_GROUP, VPC, defaults, done, filters, invalid, not_found, page, records, tag_set,
+    Ctx, NETWORK_INTERFACE, SECURITY_GROUP, VPC, defaults, done, filters, invalid, not_found, page,
+    records, tag_set,
 };
 use crate::ACCOUNT;
 use crate::protocol::Fault;
@@ -345,6 +346,12 @@ pub fn delete(ctx: &Ctx) -> Result<Value, Fault> {
             && rules(other)
                 .iter()
                 .any(|r| r["referencedGroupInfo"]["groupId"] == id.as_str())
+    }) || ctx.all(&NETWORK_INTERFACE)?.iter().any(|eni| {
+        eni["groupSet"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|g| g["groupId"] == id.as_str())
     });
     if referenced {
         return Err(super::in_use(format!(

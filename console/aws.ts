@@ -26,13 +26,14 @@ export type Params = Record<string, string | number | boolean | undefined>;
 
 /**
  * Calls `action` of `service` in the query protocol, signed with dummy
- * credentials for the service; gives the reply's result element, or
- * throws the error's message.
+ * credentials for the service (in the console's region, or `inRegion`);
+ * gives the reply's result element (EC2's replies have none: the whole
+ * reply), or throws the error's message.
  */
-export async function query(service: string, version: string, action: string, params: Params = {}): Promise<Element> {
+export async function query(service: string, version: string, action: string, params: Params = {}, inRegion?: string): Promise<Element> {
   const form = new URLSearchParams({ Action: action, Version: version });
   for (const [key, value] of Object.entries(params)) if (value !== undefined && value !== "") form.set(key, String(value));
-  const region = state.health?.region ?? "us-east-1";
+  const region = inRegion ?? state.health?.region ?? "us-east-1";
   const response = await fetch("/", {
     method: "POST",
     headers: {
@@ -64,3 +65,6 @@ export function items(el: Element | undefined, list: string): Element[] {
 export const rds = (action: string, params: Params = {}): Promise<Element> => query("rds", "2014-10-31", action, params);
 
 export const cloudwatch = (operation: string, input: object): Promise<Answer> => call("GraniteServiceVersion20100801", operation, input);
+
+/** EC2's API, in its own query protocol; `region` for a resource in another. */
+export const ec2 = (action: string, params: Params = {}, region?: string): Promise<Element> => query("ec2", "2016-11-15", action, params, region);

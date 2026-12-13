@@ -35,6 +35,9 @@ pub const ROUTE_TABLE: &str = "route-table";
 pub const NETWORK_ACL: &str = "network-acl";
 pub const DHCP_OPTIONS: &str = "dhcp-options";
 pub const NETWORK_INTERFACE: &str = "network-interface";
+pub const INSTANCE: &str = "instance";
+pub const KEY_PAIR: &str = "key-pair";
+pub const VOLUME: &str = "volume";
 
 /// A new ID: `prefix-` and 17 hex digits, as AWS's look.
 pub fn new_id(prefix: &str) -> String {
@@ -57,6 +60,9 @@ pub fn kind_of(id: &str) -> Option<&'static str> {
         "acl" => NETWORK_ACL,
         "dopt" => DHCP_OPTIONS,
         "eni" => NETWORK_INTERFACE,
+        "i" => INSTANCE,
+        "key" => KEY_PAIR,
+        "vol" => VOLUME,
         _ => return None,
     })
 }
@@ -191,7 +197,8 @@ mod tests {
         assert!(id.starts_with("vpc-") && id.len() == 21);
         assert_ne!(id, new_id("vpc"));
         assert_eq!(kind_of(&id), Some(VPC));
-        assert_eq!(kind_of("i-123"), None);
+        assert_eq!(kind_of("i-123"), Some(INSTANCE));
+        assert_eq!(kind_of("ami-123"), None);
 
         add(&store, VPC, "us-east-1", &id, &json!({"vpcId": id})).unwrap();
         add(

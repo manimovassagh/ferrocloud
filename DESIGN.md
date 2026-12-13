@@ -97,9 +97,10 @@ why.
 
 ## Where it stands
 
-Version 0.15.1: nine services, RDS's databases real servers in
-containers, and DynamoDB's, CloudWatch's and RDS's own pages in the
-console, which is React with Cloudscape's components.
+Version 0.16.0: ten services, RDS's databases real servers and EC2's
+instances real Linux machines in containers, and DynamoDB's,
+CloudWatch's, RDS's and EC2's own pages in the console, which is React
+with Cloudscape's components.
 
 | Service | What works |
 | --- | --- |
@@ -108,9 +109,10 @@ console, which is React with Cloudscape's components.
 | IAM | Roles, users, managed policies with versions, inline and attached policies, instance profiles, access keys, tags. 58 operations |
 | STS | `GetCallerIdentity`, `GetSessionToken`, `AssumeRole`, `AssumeRoleWithWebIdentity` |
 | Secrets Manager | Secrets with string or binary values, versions with `AWSCURRENT`/`AWSPREVIOUS` and custom stages, idempotent `ClientRequestToken`, by name, ARN or partial ARN; delete with a recovery window or at once, restore; filters, tags, batch get, random passwords. Resource policies and KMS keys kept. 18 operations |
-| SSM Parameter Store | `String`, `StringList` and `SecureString` parameters; versions, history, labels and selectors (`name:3`, `name:label`); paths, recursive, paged by ten; filters, tags. A `SecureString` read without decryption is opaque. KMS keys, tiers and policies kept. 13 operations |
+| SSM Parameter Store | `String`, `StringList` and `SecureString` parameters; versions, history, labels and selectors (`name:3`, `name:label`); paths, recursive, paged by ten; filters, tags. A `SecureString` read without decryption is opaque. AWS's public parameters for the newest AMIs (`/aws/service/…`). KMS keys, tiers and policies kept. 13 operations |
 | DynamoDB | Tables with a partition key and an optional sort key; items with every type, exact decimal numbers; conditions, update expressions (`SET`, `REMOVE`, `ADD`, `DELETE`, `if_not_exists`, `list_append`), projections, and the older `Expected`/`KeyConditions`/`AttributeUpdates` forms; queries and scans with filters, paging (`Limit`, 1 MB pages) and parallel segments; global and local secondary indexes with their projections; batches; transactions that happen whole or not at all, with `CancellationReasons`; TTL; tags. Capacity, streams, encryption and point-in-time recovery settings are kept. 24 operations |
-| CloudWatch | `PutMetricData` (values, value lists, statistic sets), `GetMetricStatistics`, `GetMetricData` with percentiles and metric math, `ListMetrics`; metric alarms evaluated for real (datapoints to alarm, missing data treated four ways, `SetAlarmState`), their history, tags; dashboards. ferrocloud's own metrics: requests, errors and latency per service and operation, `AWS/S3`, `AWS/SQS`, `AWS/DynamoDB`, `AWS/RDS`. In RPC v2 CBOR, JSON 1.0 and the query protocol. 19 operations |
+| CloudWatch | `PutMetricData` (values, value lists, statistic sets), `GetMetricStatistics`, `GetMetricData` with percentiles and metric math, `ListMetrics`; metric alarms evaluated for real (datapoints to alarm, missing data treated four ways, `SetAlarmState`), their history, tags; dashboards. ferrocloud's own metrics: requests, errors and latency per service and operation, `AWS/S3`, `AWS/SQS`, `AWS/DynamoDB`, `AWS/RDS`, `AWS/EC2`. In RPC v2 CBOR, JSON 1.0 and the query protocol. 19 operations |
+| EC2 | Instances as real Linux machines (Amazon Linux 2023, Ubuntu 24.04 and 22.04, Debian 12; x86_64 and arm64), each a container on its VPC's own network at its private address: run, describe, stop, start, reboot, terminate in AWS's states; the type's CPUs and memory; user data once; imported key pairs in the user's `authorized_keys`; the system log; protection, shutdown behaviour, status, credits, metadata options; root volumes; images, instance types and their offerings. Ports published from the TCP rules of the instance's security groups. The network: VPCs with each region's default VPC, subnets, security groups and rules, internet gateways, route tables, network ACLs, DHCP options, network interfaces, tags, zones and regions, with AWS's checks. Routes and network ACLs kept, not enforced. `CreateKeyPair`, Elastic IPs, launch templates, EBS volumes of their own, NAT gateways and spot instances aren't here. 65 operations |
 | RDS | DB instances as real PostgreSQL, MySQL and MariaDB servers in containers: create, describe, modify, stop, start, reboot, delete with a final snapshot; snapshots that copy the data volume, restore from them; master passwords managed in Secrets Manager; subnet and parameter groups (kept), tags, engine versions; the server's log (`DescribeDBLogFiles`, `DownloadDBLogFilePortion`). Clusters (Aurora), read replicas and proxies aren't here. 27 operations |
 
 The account is always `000000000000`; the region is whatever a request
@@ -194,6 +196,23 @@ admin.rs: /_ferrocloud/…   console/: the web console's files, served by the pr
   that brings containers in line with the records), `steps.rs` (each
   status's step: pull, create, wait until ready, renew, modify, delete,
   take a snapshot; and the regular check).
+- `machines/`: Linux machines in containers, with no AWS in them: a
+  machine is made from a plan (image, CPUs and memory, its own network
+  and address, the shared network, a user and a key, a script, ports),
+  and `boot.rs` is the small shell script it runs as its first process
+  (the user and their `authorized_keys`, user data once, then waiting
+  to be stopped).
+- `ec2/`: EC2's own query protocol (`Filter.N`, lists without
+  `member`, `<item>`, replies without a result element). Resources are
+  kept as JSON in EC2's own shape in one table (`records.rs`), written
+  out by one XML writer (`xml.rs`) and described by one function with
+  generic filters (`filters.rs`) and pages. `vpcs.rs`, `subnets.rs`,
+  `security_groups.rs`, `gateways.rs`, `route_tables.rs`, `tags.rs`,
+  `zones.rs`, `defaults.rs` (each region's default VPC, made the first
+  time a region is used), `instances.rs`, `images.rs`, `types.rs`,
+  `keys.rs`, `runner.rs` (the worker), `cidr.rs`, `input.rs`,
+  `inventory.rs`. One lock makes operations (and the worker's changes)
+  one at a time, as each reads what it changes and writes it back.
 - `json_input.rs`, `base64.rs`: JSON-protocol fields, tags and times;
   binary values in JSON.
 - `s3/`: `buckets.rs`, `objects.rs`, `list.rs`, `multipart.rs`,
@@ -230,7 +249,7 @@ admin.rs: /_ferrocloud/…   console/: the web console's files, served by the pr
 
 ### Containers
 
-RDS (and later Lambda, ECS, ElastiCache) runs real things in
+RDS and EC2 (and later Lambda, ECS, ElastiCache) run real things in
 containers. How (issue #17):
 
 - **Docker's Engine API, spoken directly** with hyper's client: no
@@ -262,6 +281,18 @@ containers. How (issue #17):
 - **The version asked for is real**: a major version runs the official
   image's current release, and the endpoint reports what the server
   says it is.
+- **An EC2 instance is a container**, from its AMI's official image
+  (`amazonlinux:2023`, `ubuntu:24.04`…), with no kernel of its own and
+  no systemd: its first process is ferrocloud's boot script. Its disk is
+  the container's, so it stays while stopped and goes when terminated.
+  Each VPC is a network in the engine (`ferrocloud-ec2-<vpc>`), with the
+  VPC's range when the engine can give it, so instances get their
+  private addresses and reach each other; when it can't (another network
+  holds the range), the engine chooses one and the instance's record
+  follows. Empty EC2 networks left by a ferrocloud that stopped are
+  removed to free their range. Instances also join `ferrocloud`, by
+  instance ID. Security groups' TCP rules from addresses (ranges of up
+  to 20 ports) are published at launch; nothing else is filtered.
 
 ### Data
 
@@ -408,6 +439,21 @@ Where the line is (agreed, and kept in `console/NOTICE`):
   in the query protocol (`aws.ts`'s `query`); what changes by the second
   comes from the inventory. Files: `rds.ts`, `databases.ts`,
   `database.ts`.
+- **EC2's pages** (0.16.0): one side navigation with groups (Instances,
+  Images, Network and security, Virtual private cloud; `Browser.nav`'s
+  `group`). Dashboard, Instances (state, type, zone, address, published
+  ports, live; Instance state for several at once: stop, start,
+  reboot, terminate; Actions: connect, system log, change type,
+  monitor), Launch an instance (OS tiles and AMI, type, key pair or
+  import, subnet and groups, user data, protection, count, and the CLI
+  command), an instance's page (its numbers now, and tabs: Details,
+  Networking, Security, Connect, System log, Monitoring from `AWS/EC2`,
+  Tags), AMIs, Key pairs, Security groups (rules in the drawer, added
+  and removed), Your VPCs, Subnets, Route tables (routes and
+  associations in the drawer) and Internet gateways (attach, detach).
+  Every action calls EC2's own API in its own query protocol (`aws.ts`'s
+  `ec2`, in the resource's region). Files: `ec2.tsx`, `instances.tsx`,
+  `instance.tsx`, `vpc.tsx`.
 
 Mockups of the agreed design are in `docs/mockups/`; screenshots of the
 console as built are in `docs/`.
@@ -503,7 +549,8 @@ Each line is an issue here; the roadmap issue links them all.
 S3, SQS, IAM, STS; Secrets Manager and SSM Parameter Store (0.9.0);
 DynamoDB and CloudWatch (0.10.0); CloudWatch's console pages (0.12.0);
 the container engine and RDS (0.13.0); RDS's console pages (0.14.0);
-the console in React with Cloudscape's components (0.15.0).
+the console in React with Cloudscape's components (0.15.0); EC2, its
+network and instances, with its console pages (0.16.0).
 
 ### Phase 1: data
 
@@ -552,9 +599,11 @@ the console in React with Cloudscape's components (0.15.0).
 - **ECS**: clusters, task definitions, tasks and services run as real
   containers (Fargate-style), desired count kept, logs to CloudWatch
   Logs.
-- **EC2 networking basics**: VPCs, subnets, security groups, as records,
-  for what Terraform needs around load balancers and ECS. EC2 instances
-  are out of scope.
+- **EC2**: done in 0.16.0, the network (VPCs, subnets, security
+  groups, gateways, route tables) and instances as real Linux machines
+  in their VPC's network. Still to come: Elastic IPs, launch templates,
+  EBS volumes and snapshots of their own, NAT gateways, an instance
+  metadata service, `CreateKeyPair`.
 - **Elastic Load Balancing (ALB)**: load balancers, listeners, rules
   (path, host, header), target groups (IPs, ECS tasks, Lambda), health
   checks; really forwards HTTP on a local port.

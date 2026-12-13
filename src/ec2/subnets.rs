@@ -4,7 +4,8 @@ use serde_json::{Value, json};
 
 use super::cidr::Cidr;
 use super::{
-    Ctx, SUBNET, VPC, describe as describe_kind, done, invalid, records, route_tables, vpcs, zones,
+    Ctx, NETWORK_INTERFACE, SUBNET, VPC, describe as describe_kind, done, invalid, records,
+    route_tables, vpcs, zones,
 };
 use crate::ACCOUNT;
 use crate::protocol::Fault;
@@ -117,11 +118,33 @@ pub fn describe(ctx: &Ctx) -> Result<Value, Fault> {
         ],
         |subnet| subnet,
     )
+    .map(|mut reply| {
+        // Each network interface in a subnet takes one of its addresses.
+        let enis = ctx.all(&NETWORK_INTERFACE).unwrap_or_default();
+        for subnet in reply["subnetSet"].as_array_mut().into_iter().flatten() {
+            let used = enis
+                .iter()
+                .filter(|e| e["subnetId"] == subnet["subnetId"])
+                .count() as u64;
+            let free = subnet["availableIpAddressCount"].as_u64().unwrap_or(0);
+            subnet["availableIpAddressCount"] = json!(free.saturating_sub(used));
+        }
+        reply
+    })
 }
 
 pub fn delete(ctx: &Ctx) -> Result<Value, Fault> {
     let id = ctx.fields.required("SubnetId")?;
     ctx.find(&SUBNET, id)?;
+    if ctx
+        .all(&NETWORK_INTERFACE)?
+        .iter()
+        .any(|eni| eni["subnetId"] == id)
+    {
+        return Err(super::in_use(format!(
+            "The subnet '{id}' has dependencies and cannot be deleted."
+        )));
+    }
     route_tables::forget_subnet(ctx, id)?;
     vpcs::dissociate_acl(ctx, id)?;
     ctx.remove(id)?;

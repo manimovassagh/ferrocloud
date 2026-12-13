@@ -102,6 +102,34 @@ impl Engine {
             .collect())
     }
 
+    /// Frees the address range `subnet` for a network of its own: removes
+    /// the networks carrying `label` that hold it with no container
+    /// attached (left by a ferrocloud that stopped without clearing up),
+    /// except `keep`. One in use is left as it is.
+    pub async fn free_range(&self, label: &str, subnet: &str, keep: &str) -> Result<(), Problem> {
+        for name in self.networks(label).await? {
+            if name == keep {
+                continue;
+            }
+            let path = format!("/networks/{}", encode(&name));
+            let Ok(network) = self.json(Method::GET, &path, Body::Empty).await else {
+                continue;
+            };
+            let holds = network["IPAM"]["Config"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|c| c["Subnet"] == subnet);
+            let empty = network["Containers"]
+                .as_object()
+                .is_none_or(|c| c.is_empty());
+            if holds && empty {
+                self.remove_network(&name).await?;
+            }
+        }
+        Ok(())
+    }
+
     /// Removes a network; gone already, or still in use, is left be.
     pub async fn remove_network(&self, name: &str) -> Result<(), Problem> {
         match self

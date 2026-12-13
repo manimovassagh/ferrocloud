@@ -116,8 +116,26 @@ fn read(ctx: &Ctx, asked: &str) -> Result<(Entry, Version, Option<String>), Faul
     Ok((entry, version, selector.map(str::to_owned)))
 }
 
+/// One of AWS's public parameters (`/aws/service/…`), as it gives them:
+/// the newest AMI of an operating system, from EC2's images.
+fn public(ctx: &Ctx, name: &str) -> Option<Value> {
+    let image = crate::ec2::images::public_parameter(name)?;
+    Some(json!({
+        "Name": name,
+        "Type": "String",
+        "Value": image,
+        "Version": 1,
+        "LastModifiedDate": 1_700_000_000,
+        "ARN": format!("arn:aws:ssm:{}::parameter{name}", ctx.region),
+        "DataType": "text",
+    }))
+}
+
 pub fn get(ctx: &Ctx, input: &Input) -> Result<Value, Fault> {
     let decrypt = input.flag("WithDecryption").unwrap_or(false);
+    if let Some(found) = public(ctx, name_in(input)?) {
+        return Ok(json!({ "Parameter": found }));
+    }
     let (entry, version, selector) = read(ctx, name_in(input)?)?;
     Ok(json!({ "Parameter": parameter(ctx, &entry, &version, selector.as_deref(), decrypt) }))
 }
@@ -131,6 +149,10 @@ pub fn get_many(ctx: &Ctx, input: &Input) -> Result<Value, Fault> {
     let mut found = Vec::new();
     let mut missing = Vec::new();
     for asked in names {
+        if let Some(public) = public(ctx, &asked) {
+            found.push(public);
+            continue;
+        }
         match read(ctx, &asked) {
             Ok((entry, version, selector)) => {
                 found.push(parameter(
@@ -190,7 +212,11 @@ pub fn by_path(ctx: &Ctx, input: &Input) -> Result<Value, Fault> {
     let recursive = input.flag("Recursive").unwrap_or(false);
     let decrypt = input.flag("WithDecryption").unwrap_or(false);
     let filters = input.objects("ParameterFilters");
-    let mut found = Vec::new();
+    let mut found: Vec<Value> = crate::ec2::images::PUBLIC_PARAMETERS
+        .iter()
+        .filter(|name| under(name, path, recursive))
+        .filter_map(|name| public(ctx, name))
+        .collect();
     for entry in records::list(ctx.store, SPACE, ctx.now).map_err(fault)? {
         if !under(&entry.name, path, recursive) {
             continue;

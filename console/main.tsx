@@ -17,6 +17,10 @@
 // - cloudwatch.tsx, metrics.tsx, alarms.tsx, dashboards.tsx: CloudWatch.
 // - graphs.tsx, monitoring.tsx: graphs of metrics; a resource's Monitoring tab.
 // - rds.tsx, databases.tsx, database.tsx: RDS's pages.
+// - ec2.tsx, instances.tsx, instance.tsx, vpc.tsx: EC2's pages: the
+//   Dashboard, AMIs, key pairs and security groups; instances and
+//   Launch instance; one instance's page; VPCs, subnets, route tables
+//   and internet gateways.
 // - style.css: what's ours on top of Cloudscape (tiles, the pins bar,
 //   graphs, a few layouts); css.d.ts lets TypeScript import it.
 
@@ -27,6 +31,7 @@ import { Mode, applyMode } from "@cloudscape-design/global-styles";
 import { applyTheme } from "@cloudscape-design/components/theming";
 import { cloudwatchBrowser } from "./cloudwatch";
 import { dynamodbBrowser } from "./dynamodb";
+import { ec2Browser } from "./ec2";
 import { BROWSERS, Frame, useRoute } from "./frame";
 import { Home } from "./home";
 import { rdsBrowser } from "./rds";
@@ -41,6 +46,7 @@ BROWSERS.sqs = sqsBrowser;
 BROWSERS.dynamodb = dynamodbBrowser;
 BROWSERS.cloudwatch = cloudwatchBrowser;
 BROWSERS.rds = rdsBrowser;
+BROWSERS.ec2 = ec2Browser;
 
 // The system's own fonts, never AWS's typeface.
 const SYSTEM = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';

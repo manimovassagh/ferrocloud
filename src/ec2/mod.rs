@@ -1,14 +1,22 @@
-//! EC2: the network around things (VPCs, subnets, security groups,
-//! internet gateways, route tables, network ACLs), in EC2's own kind of
-//! query protocol.
+//! EC2: instances, and the network around them (VPCs, subnets, security
+//! groups, internet gateways, route tables, network ACLs), in EC2's own
+//! kind of query protocol.
 //!
 //! What's real: the API as AWS's, with each region's default VPC and what
 //! every VPC comes with (its main route table, default network ACL and
 //! security group), the checks AWS makes (ranges inside their VPC and not
 //! overlapping, what can't be deleted while something uses it), filters,
-//! pages and tags. Kept, not enforced: security group rules, routes and
-//! network ACLs.
+//! pages and tags. Each instance is a real Linux machine: a container on
+//! its VPC's own network, at its private address, with its key pair's
+//! user and its user data run once. Kept, not enforced: security group
+//! rules (beyond the TCP ports they publish), routes and network ACLs.
 //!
+//! - `instances.rs`: instances: launching, describing, their states and
+//!   attributes, and their root volumes.
+//! - `runner.rs`: does what instances ask with their containers.
+//! - `images.rs`: the AMIs there are, and their public SSM parameters.
+//! - `types.rs`: instance types and where they're offered.
+//! - `keys.rs`: key pairs.
 //! - `vpcs.rs`: VPCs and their attributes, DHCP options and network ACLs.
 //! - `subnets.rs`: subnets.
 //! - `security_groups.rs`: security groups and their rules.
@@ -28,28 +36,67 @@ mod cidr;
 mod defaults;
 mod filters;
 mod gateways;
+pub mod images;
 mod input;
+mod instances;
 mod inventory;
+mod keys;
 mod records;
 mod route_tables;
+pub mod runner;
 mod security_groups;
 mod subnets;
 mod tags;
+mod types;
 mod vpcs;
 mod xml;
 mod zones;
 
+use std::sync::{Arc, Mutex, MutexGuard};
+
 use serde_json::{Value, json};
 
 use crate::ACCOUNT;
+use crate::engine::Engine;
+use crate::metrics::Datum;
 use crate::protocol::Fault;
-use crate::service::{Call, Handled, Listing, Service};
+use crate::service::{Call, Handled, Listing, Service, Worker};
 use crate::store::Store;
 use input::Fields;
+use runner::Runner;
 
-pub struct Ec2;
+pub struct Ec2 {
+    runner: Arc<Runner>,
+}
 
-static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+impl Default for Ec2 {
+    /// With the engine `DOCKER_HOST` names (or the usual one), and images
+    /// from `FERROCLOUD_IMAGE_REGISTRY`.
+    fn default() -> Self {
+        let registry = std::env::var("FERROCLOUD_IMAGE_REGISTRY").unwrap_or_default();
+        Self::new(Engine::from_env(), registry)
+    }
+}
+
+impl Ec2 {
+    /// With images from `registry` (Docker Hub when empty).
+    pub fn new(engine: Engine, registry: String) -> Self {
+        Self {
+            runner: Arc::new(Runner::new(engine, registry)),
+        }
+    }
+}
+
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+/// One change at a time: each operation (and each of the runner's steps)
+/// reads what it changes and writes it back, so two at once would lose
+/// one's change.
+pub fn lock() -> MutexGuard<'static, ()> {
+    ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 /// One kind of resource: how it's kept, named and not found.
 pub struct Kind {
@@ -132,6 +179,31 @@ pub const NETWORK_INTERFACE: Kind = Kind {
     label: "networkInterface ID",
 };
 
+pub const INSTANCE: Kind = Kind {
+    name: records::INSTANCE,
+    prefix: "i",
+    id_field: "instanceId",
+    set: "reservationSet",
+    not_found: "InvalidInstanceID.NotFound",
+    label: "instance ID",
+};
+pub const KEY_PAIR: Kind = Kind {
+    name: records::KEY_PAIR,
+    prefix: "key",
+    id_field: "keyPairId",
+    set: "keySet",
+    not_found: "InvalidKeyPair.NotFound",
+    label: "key pair",
+};
+pub const VOLUME: Kind = Kind {
+    name: records::VOLUME,
+    prefix: "vol",
+    id_field: "volumeId",
+    set: "volumeSet",
+    not_found: "InvalidVolume.NotFound",
+    label: "volume",
+};
+
 pub const KINDS: &[&Kind] = &[
     &VPC,
     &SUBNET,
@@ -141,6 +213,9 @@ pub const KINDS: &[&Kind] = &[
     &NETWORK_ACL,
     &DHCP_OPTIONS,
     &NETWORK_INTERFACE,
+    &INSTANCE,
+    &KEY_PAIR,
+    &VOLUME,
 ];
 
 /// What every operation needs.
@@ -282,11 +357,22 @@ impl Service for Ec2 {
     }
 
     fn init(&self, store: &Store) -> Result<(), String> {
-        records::init(store)
+        records::init(store)?;
+        // After a reset or a restart: clear away what's left.
+        self.runner.check_soon();
+        Ok(())
+    }
+
+    fn run(&self, store: Arc<Store>) -> Option<Worker> {
+        Some(Box::pin(self.runner.clone().run(store)))
     }
 
     fn inventory(&self, store: &Store) -> Result<Vec<Listing>, String> {
         inventory::inventory(store)
+    }
+
+    fn gauges(&self, store: &Store, now: u64) -> Vec<Datum> {
+        inventory::gauges(store, now)
     }
 
     fn handle<'a>(&'a self, call: Call, store: &'a Store) -> Handled<'a> {
@@ -303,16 +389,56 @@ impl Service for Ec2 {
                     "Request would have succeeded, but DryRun flag is set.",
                 ));
             }
-            // One operation at a time: each reads what it changes and
-            // writes it back, so two at once would lose one's change.
+            if matches!(action.as_str(), "RunInstances" | "StartInstances") {
+                self.engine_ready().await?;
+            }
             let result = {
-                let _one = ONE_AT_A_TIME
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                let _one = lock();
                 defaults::ensure(&ctx)?;
                 run(&action, &ctx)?
             };
+            let result = if action == "GetConsoleOutput" {
+                self.console_output(result).await
+            } else {
+                result
+            };
+            self.runner.wake();
             Ok(xml::reply(&action, &result, &call.request_id))
+        })
+    }
+}
+
+impl Ec2 {
+    /// Says why instances can't run when no container engine answers.
+    async fn engine_ready(&self) -> Result<(), Fault> {
+        let engine = &self.runner.engine;
+        engine.ping().await.map_err(|e| {
+            Fault::bad_request(
+                "ContainerEngineUnavailable",
+                format!(
+                    "ferrocloud runs each instance in a container, and no container engine answers at {} ({e}). \
+                     Run ferrocloud where Docker (or another engine with Docker's API) runs, or give its container \
+                     the engine's socket: -v /var/run/docker.sock:/var/run/docker.sock",
+                    engine.address()
+                ),
+            )
+        })
+    }
+
+    /// `GetConsoleOutput`'s answer for an instance: what its container
+    /// printed, in base64 as AWS gives it.
+    async fn console_output(&self, instance: Value) -> Value {
+        let id = instance["instanceId"].as_str().unwrap_or_default();
+        let output = self
+            .runner
+            .engine
+            .output(&runner::container(id), 2000)
+            .await
+            .unwrap_or_default();
+        json!({
+            "instanceId": id,
+            "timestamp": crate::clock::iso8601(crate::clock::now()),
+            "output": crate::base64::encode(output.as_bytes()),
         })
     }
 }
@@ -324,6 +450,7 @@ const OPERATIONS: &[&str] = &[
     "AuthorizeSecurityGroupIngress",
     "CreateDefaultVpc",
     "CreateInternetGateway",
+    "CreateKeyPair",
     "CreateRoute",
     "CreateRouteTable",
     "CreateSecurityGroup",
@@ -331,6 +458,7 @@ const OPERATIONS: &[&str] = &[
     "CreateTags",
     "CreateVpc",
     "DeleteInternetGateway",
+    "DeleteKeyPair",
     "DeleteRoute",
     "DeleteRouteTable",
     "DeleteSecurityGroup",
@@ -340,7 +468,15 @@ const OPERATIONS: &[&str] = &[
     "DescribeAccountAttributes",
     "DescribeAvailabilityZones",
     "DescribeDhcpOptions",
+    "DescribeImages",
+    "DescribeInstanceAttribute",
+    "DescribeInstanceCreditSpecifications",
+    "DescribeInstanceStatus",
+    "DescribeInstanceTypeOfferings",
+    "DescribeInstanceTypes",
+    "DescribeInstances",
     "DescribeInternetGateways",
+    "DescribeKeyPairs",
     "DescribeNetworkAcls",
     "DescribeNetworkInterfaces",
     "DescribeRegions",
@@ -349,17 +485,28 @@ const OPERATIONS: &[&str] = &[
     "DescribeSecurityGroups",
     "DescribeSubnets",
     "DescribeTags",
+    "DescribeVolumes",
     "DescribeVpcAttribute",
     "DescribeVpcs",
     "DetachInternetGateway",
     "DisassociateRouteTable",
+    "GetConsoleOutput",
+    "ImportKeyPair",
+    "ModifyInstanceAttribute",
+    "ModifyInstanceCreditSpecification",
+    "ModifyInstanceMetadataOptions",
     "ModifySecurityGroupRules",
     "ModifySubnetAttribute",
     "ModifyVpcAttribute",
+    "RebootInstances",
     "ReplaceRoute",
     "ReplaceRouteTableAssociation",
     "RevokeSecurityGroupEgress",
     "RevokeSecurityGroupIngress",
+    "RunInstances",
+    "StartInstances",
+    "StopInstances",
+    "TerminateInstances",
     "UpdateSecurityGroupRuleDescriptionsEgress",
     "UpdateSecurityGroupRuleDescriptionsIngress",
 ];
@@ -413,6 +560,27 @@ fn run(action: &str, ctx: &Ctx) -> Result<Value, Fault> {
         "AssociateRouteTable" => route_tables::associate(ctx),
         "DisassociateRouteTable" => route_tables::disassociate(ctx),
         "ReplaceRouteTableAssociation" => route_tables::replace_association(ctx),
+        "RunInstances" => instances::run_instances(ctx),
+        "DescribeInstances" => instances::describe(ctx),
+        "StartInstances" => instances::start(ctx),
+        "StopInstances" => instances::stop(ctx),
+        "RebootInstances" => instances::reboot(ctx),
+        "TerminateInstances" => instances::terminate(ctx),
+        "DescribeInstanceStatus" => instances::describe_status(ctx),
+        "DescribeInstanceAttribute" => instances::describe_attribute(ctx),
+        "ModifyInstanceAttribute" => instances::modify_attribute(ctx),
+        "ModifyInstanceMetadataOptions" => instances::modify_metadata_options(ctx),
+        "DescribeInstanceCreditSpecifications" => instances::describe_credits(ctx),
+        "ModifyInstanceCreditSpecification" => instances::modify_credits(ctx),
+        "GetConsoleOutput" => instances::for_console(ctx),
+        "DescribeVolumes" => instances::describe_volumes(ctx),
+        "DescribeImages" => images::describe(ctx),
+        "DescribeInstanceTypes" => types::describe(ctx),
+        "DescribeInstanceTypeOfferings" => types::describe_offerings(ctx),
+        "ImportKeyPair" => keys::import(ctx),
+        "CreateKeyPair" => keys::create(ctx),
+        "DescribeKeyPairs" => keys::describe(ctx),
+        "DeleteKeyPair" => keys::delete(ctx),
         "CreateTags" => tags::create(ctx),
         "DeleteTags" => tags::delete(ctx),
         "DescribeTags" => tags::describe(ctx),

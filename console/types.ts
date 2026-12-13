@@ -88,7 +88,8 @@ export interface Browser {
   /**
    * The service's own side navigation, when its pages aren't its
    * listings (CloudWatch): label, path under #/s/<service>/, and the
-   * listing whose count it shows. `page` then draws the empty path too.
+   * listing whose count it shows, and the group it's under (EC2's
+   * Network and security). `page` then draws the empty path too.
    */
-  nav?: { label: string; path: string; listing?: string }[];
+  nav?: { label: string; path: string; listing?: string; group?: string }[];
 }

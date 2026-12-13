@@ -63,6 +63,7 @@ async fn runs_a_labelled_container_and_cleans_up() {
         volumes: vec![(volume.clone(), "/data".into())],
         health: Some("test -f /data/ready".into()),
         network: Some(("ferrocloud-test".into(), vec!["greeter".into()])),
+        ..Spec::default()
     };
     let id = engine.create(&spec).await.unwrap();
     engine
