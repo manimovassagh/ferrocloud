@@ -49,6 +49,8 @@ use input::Fields;
 
 pub struct Ec2;
 
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// One kind of resource: how it's kept, named and not found.
 pub struct Kind {
     /// As records and `DescribeTags` name it: `vpc`.
@@ -121,6 +123,15 @@ pub const DHCP_OPTIONS: Kind = Kind {
     label: "dhcpOption ID",
 };
 
+pub const NETWORK_INTERFACE: Kind = Kind {
+    name: records::NETWORK_INTERFACE,
+    prefix: "eni",
+    id_field: "networkInterfaceId",
+    set: "networkInterfaceSet",
+    not_found: "InvalidNetworkInterfaceID.NotFound",
+    label: "networkInterface ID",
+};
+
 pub const KINDS: &[&Kind] = &[
     &VPC,
     &SUBNET,
@@ -129,6 +140,7 @@ pub const KINDS: &[&Kind] = &[
     &ROUTE_TABLE,
     &NETWORK_ACL,
     &DHCP_OPTIONS,
+    &NETWORK_INTERFACE,
 ];
 
 /// What every operation needs.
@@ -288,8 +300,15 @@ impl Service for Ec2 {
                     "Request would have succeeded, but DryRun flag is set.",
                 ));
             }
-            defaults::ensure(&ctx)?;
-            let result = run(&action, &ctx)?;
+            // One operation at a time: each reads what it changes and
+            // writes it back, so two at once would lose one's change.
+            let result = {
+                let _one = ONE_AT_A_TIME
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                defaults::ensure(&ctx)?;
+                run(&action, &ctx)?
+            };
             Ok(xml::reply(&action, &result, &call.request_id))
         })
     }
@@ -320,6 +339,7 @@ const OPERATIONS: &[&str] = &[
     "DescribeDhcpOptions",
     "DescribeInternetGateways",
     "DescribeNetworkAcls",
+    "DescribeNetworkInterfaces",
     "DescribeRegions",
     "DescribeRouteTables",
     "DescribeSecurityGroupRules",
@@ -351,6 +371,13 @@ fn run(action: &str, ctx: &Ctx) -> Result<Value, Fault> {
         "ModifyVpcAttribute" => vpcs::modify_attribute(ctx),
         "DescribeDhcpOptions" => vpcs::describe_dhcp_options(ctx),
         "DescribeNetworkAcls" => vpcs::describe_network_acls(ctx),
+        "DescribeNetworkInterfaces" => describe(
+            ctx,
+            &NETWORK_INTERFACE,
+            "NetworkInterfaceId",
+            &[("group-id", "groupSet.groupId"), ("attachment.instance-id", "attachment.instanceId")],
+            |eni| eni,
+        ),
         "CreateSubnet" => subnets::create(ctx),
         "DescribeSubnets" => subnets::describe(ctx),
         "DeleteSubnet" => subnets::delete(ctx),

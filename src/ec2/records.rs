@@ -34,6 +34,7 @@ pub const INTERNET_GATEWAY: &str = "internet-gateway";
 pub const ROUTE_TABLE: &str = "route-table";
 pub const NETWORK_ACL: &str = "network-acl";
 pub const DHCP_OPTIONS: &str = "dhcp-options";
+pub const NETWORK_INTERFACE: &str = "network-interface";
 
 /// A new ID: `prefix-` and 17 hex digits, as AWS's look.
 pub fn new_id(prefix: &str) -> String {
@@ -55,6 +56,7 @@ pub fn kind_of(id: &str) -> Option<&'static str> {
         "rtb" => ROUTE_TABLE,
         "acl" => NETWORK_ACL,
         "dopt" => DHCP_OPTIONS,
+        "eni" => NETWORK_INTERFACE,
         _ => return None,
     })
 }
