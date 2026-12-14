@@ -7,9 +7,9 @@
     "check": "tsc --noEmit"
   },
   "dependencies": {
-    "@cloudscape-design/collection-hooks": "1.0.111",
-    "@cloudscape-design/components": "3.0.1434",
-    "@cloudscape-design/global-styles": "1.0.72",
+    "@cloudscape-design/collection-hooks": "1.0.113",
+    "@cloudscape-design/components": "3.0.1438",
+    "@cloudscape-design/global-styles": "1.0.73",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
